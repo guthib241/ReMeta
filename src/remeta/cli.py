@@ -89,6 +89,19 @@ TAU2_LABEL = {
 
 CI_LABEL = {"wald": "Wald CI", "hksj": "Hartung-Knapp CI"}
 
+SMD_LABEL = {
+    "revman5": "Hedges' g, RevMan 5",
+    "metafor": "Hedges' g, exact correction",
+    "cohen": "Cohen's d",
+}
+
+
+def _uses_means(ma: MetaAnalysis) -> bool:
+    """Whether any study's SMD is computed here from group means."""
+    return ma.measure == "SMD" and any(
+        s.has_means and not s.has_effect and not s.has_interval for s in ma.studies
+    )
+
 
 def describe_model(ma: MetaAnalysis) -> str:
     """The model and every method choice behind it, in one line."""
@@ -96,6 +109,8 @@ def describe_model(ma: MetaAnalysis) -> str:
         detail = f"inverse variance, {CI_LABEL[ma.ci_method]}"
     else:
         detail = f"{TAU2_LABEL[ma.tau2_method]}, {CI_LABEL[ma.ci_method]}"
+    if _uses_means(ma):
+        detail += f", {SMD_LABEL[ma.smd_method]}"
     return f"{MODEL_LABEL[ma.model]} ({detail})"
 
 #: Printed whenever an analysis declares simulated_removal. There is no flag
@@ -391,6 +406,7 @@ def _pooled_dict(result: PooledResult | None) -> dict | None:
         "pi_low": None if result.pi_low is None else round(result.pi_low, 6),
         "pi_high": None if result.pi_high is None else round(result.pi_high, 6),
         "excluded": result.excluded,
+        "warnings": result.warnings,
     }
 
 
@@ -405,6 +421,7 @@ def _emit_json(results) -> None:
                 "outcome": ma.outcome,
                 "measure": ma.measure,
                 "model": ma.model,
+                "smd_method": ma.smd_method if ma.measure == "SMD" else None,
                 "primary_outcome": ma.is_primary_outcome,
                 "simulated_removal": ma.simulated_removal,
                 "banner": SIMULATED_BANNER if ma.simulated_removal else None,

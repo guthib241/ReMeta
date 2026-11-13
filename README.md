@@ -253,8 +253,10 @@ hypothetical recalculation, not a retraction impact.
 ## Input format
 
 One JSON object per meta-analysis, or a JSON array of them. Each study
-supplies either a 2×2 table of counts or a precomputed effect with its
-variance, whichever the published forest plot gives you.
+gives its effect in whichever form the paper prints it: the estimate with its
+confidence interval exactly as the forest plot shows it, group means and
+standard deviations, a 2×2 table of counts, events with person-time, or a
+precomputed effect with its variance.
 
 ```json
 {
@@ -271,6 +273,12 @@ variance, whichever the published forest plot gives you.
       "total_treat": 123,
       "events_control": 11,
       "total_control": 139
+    },
+    {
+      "id": "Lee 2016",
+      "estimate": 0.62,
+      "ci_low": 0.41,
+      "ci_high": 0.94
     },
     {
       "id": "Jones 2014",
@@ -292,6 +300,7 @@ variance, whichever the published forest plot gives you.
 | `studies` | yes | At least two studies. |
 | `model` | no | `random` (default) or `fixed`. |
 | `tau2_method`, `ci_method` | no | The review's heterogeneity estimator and interval method. See below. |
+| `smd_method` | no | The standardised mean difference convention, for studies given as means. See below. |
 | `title`, `outcome` | no | Free text, shown in the report. |
 | `source_doi`, `is_primary_outcome` | no | Provenance. |
 | `reported_estimate` | no | What the paper printed, for the reproduction gate. |
@@ -304,36 +313,64 @@ variance, whichever the published forest plot gives you.
 | Field | Meaning |
 | --- | --- |
 | `id` | Unique within the analysis. |
+| `estimate`, `ci_low`, `ci_high` | The effect and its confidence interval as printed, on the **reporting scale**: the ratio itself for RR, OR, HR and IRR. All three or none. |
+| `ci_level` | That interval's confidence level, as a proportion. Defaults to `0.95`. |
+| `mean_treat`, `sd_treat`, `n_treat`, `mean_control`, `sd_control`, `n_control` | Group means, standard deviations and sizes, for `MD` and `SMD`. All six or none. |
 | `events_treat`, `total_treat`, `events_control`, `total_control` | The 2×2 table. All four or none. |
 | `events_treat`, `person_time_treat`, `events_control`, `person_time_control` | Event counts with person-time at risk, for incidence rate ratios. |
 | `yi`, `vi` | Precomputed effect and its variance. `yi` is on the **log scale** for ratio measures. Both or neither. |
 | `retracted` | `true` to exclude this study from the recalculation. Defaults to `false`. |
 | `retraction_reason`, `doi`, `year`, `notes` | Provenance. |
 
-If a study gives both a table and a precomputed effect, the precomputed
-effect wins. Unrecognised fields are rejected rather than ignored, so a typo
-in a key is an error you can see instead of a silently dropped retraction
-flag.
+If a study gives more than one form, a precomputed `yi`/`vi` wins, then an
+estimate with its interval, then the raw data: the more processed a number,
+the closer it is to what the review itself pooled. A study can use any form,
+and one analysis can mix them. Unrecognised fields are rejected rather than
+ignored, so a typo in a key is an error you can see instead of a silently
+dropped retraction flag.
+
+An estimate with its interval becomes a variance through the interval's
+width: a Wald interval is the estimate ± z × SE, on the log scale for ratios.
+That interval is symmetric about its estimate, so a printed row whose
+estimate sits off-centre by more than rounding to its printed digits can
+explain was probably mistyped, or comes from an exact or profile-likelihood
+interval, for which the variance is only approximate. ReMeta still pools it,
+and lists a warning in the report and the JSON for you to check.
 
 ## Supported measures and models
 
-| Measure | From counts | From `yi`/`vi` | Null |
-| --- | --- | --- | --- |
-| `RR` risk ratio | 2×2 table | yes | 1 |
-| `OR` odds ratio | 2×2 table | yes | 1 |
-| `RD` risk difference | 2×2 table | yes | 0 |
-| `IRR` incidence rate ratio | events + person-time | yes | 1 |
-| `HR` hazard ratio | no | yes | 1 |
-| `MD` mean difference | no | yes | 0 |
-| `SMD` standardised mean difference | no | yes | 0 |
+| Measure | From raw data | From estimate + CI | From `yi`/`vi` | Null |
+| --- | --- | --- | --- | --- |
+| `RR` risk ratio | 2×2 table | yes | yes | 1 |
+| `OR` odds ratio | 2×2 table | yes | yes | 1 |
+| `RD` risk difference | 2×2 table | yes | yes | 0 |
+| `IRR` incidence rate ratio | events + person-time | yes | yes | 1 |
+| `HR` hazard ratio | no | yes | yes | 1 |
+| `MD` mean difference | means, SDs, sizes | yes | yes | 0 |
+| `SMD` standardised mean difference | means, SDs, sizes | yes | yes | 0 |
 
 Ratio measures are pooled in log space and reported exponentiated.
 
 An incidence rate ratio is a ratio of *rates*, so it needs person-time at
 risk in each arm, not participant totals. A hazard ratio needs time-to-event
-data and cannot be reconstructed from counts at all. ReMeta refuses both
-rather than quietly computing a different quantity under the label you asked
-for, and says which field to supply instead.
+data and cannot be reconstructed from counts at all; give the published
+hazard ratio with its interval instead. ReMeta refuses both rather than
+quietly computing a different quantity under the label you asked for, and
+says which fields to supply instead.
+
+A mean difference from group means is m₁ − m₂ with variance
+sd₁²/n₁ + sd₂²/n₂. A standardised mean difference divides by the pooled
+within-group SD, and reviews have used three conventions for it, so declare
+the one the review used as `smd_method`:
+
+| `smd_method` | Effect | Variance | Used by |
+| --- | --- | --- | --- |
+| `revman5` (default) | Hedges' g, J = 1 − 3/(4N − 9) | N/(n₁n₂) + g²/(2(N − 3.94)) | RevMan 5 |
+| `metafor` | Hedges' g, exact gamma-function J | 1/n₁ + 1/n₂ + g²/(2N) | metafor's `escalc(measure = "SMD")` |
+| `cohen` | Cohen's d, no correction | N/(n₁n₂) + d²/(2N) | Borenstein et al. 2009 |
+
+N is n₁ + n₂. All three are checked against independent computations in
+statsmodels and scipy (see [Validation](#validation)).
 
 Declare the model the review used, and ReMeta reproduces it:
 
@@ -422,6 +459,12 @@ That is a check against independent implementations of the same estimators,
 not a test of the code against itself, and it runs on every commit. Anyone
 can verify it in R with `metafor::dat.bcg`.
 
+The other estimators, interval methods and effect-size conventions are
+checked the same way, against values computed by statsmodels and scipy and
+frozen into the test suite, so the package itself stays standard-library
+only. The table of what is checked against what is in
+[docs/VALIDATION.md](docs/VALIDATION.md).
+
 Every number in this README is listed in [CLAIMS.md](CLAIMS.md) with its
 source or the test that proves it, and continuous integration fails if a
 number appears here without an entry there.
@@ -442,14 +485,15 @@ advance.
 - **Garbage in, garbage out.** The recalculation is only as good as the extracted
   inputs and the `retracted` flags you set. ReMeta does not decide whether a study
   is trustworthy; retraction status is an input.
-- **Conventional estimators, deliberately.** DerSimonian-Laird and normal-approximation
-  intervals are used because the question is what *this* review would have concluded
-  without the retracted study. Better estimators exist (REML, Paule-Mandel,
-  Hartung-Knapp); switching would change the answer for reasons unrelated to the
-  retraction.
+- **Conventional defaults, deliberately.** DerSimonian-Laird with normal-approximation
+  intervals is the default because the question is what *this* review would have
+  concluded without the retracted study, and most reviews used it. REML, ML,
+  Paule-Mandel and Hartung-Knapp are available when the analysis declares them;
+  switching silently would change the answer for reasons unrelated to the retraction.
 - **Different methods give different numbers.** A review that used a method ReMeta
-  does not implement may not reproduce. That is what the reproduction gate is for,
-  and a failed reproduction is a verification problem, not a finding.
+  does not implement, such as Mantel-Haenszel or Peto pooling, may not reproduce.
+  That is what the reproduction gate is for, and a failed reproduction is a
+  verification problem, not a finding.
 - **Few-study analyses need caution.** Normal-approximation intervals and
   DerSimonian-Laird τ² are both unreliable when only a handful of studies remain,
   which is exactly the situation a retraction creates.

@@ -45,6 +45,8 @@ they are recorded here anyway because they are load-bearing.
 | 0.01 | Gate absolute tolerance, per compared value | `TestGateTolerance::test_absolute_thresholds_are_the_documented_ones` |
 | 0.03 | Gate absolute tolerance, summed across the estimate and both bounds | same test |
 | 0.005 | Gate precision tolerance for a value printed as 0.49, being half a unit in the last digit | `TestGateTolerance::test_precision_tolerance_is_half_a_unit_in_the_last_digit` |
+| 0.95 | Default confidence level assumed for a study's printed interval (`ci_level`) | `TestEstimateWithInterval::test_ratio_and_interval_become_a_log_effect`; other levels in `test_a_ninety_percent_interval_uses_its_own_critical_value` |
+| 3.94 | Constant in RevMan's variance for Hedges' adjusted g, N/(n₁n₂) + g²/(2(N − 3.94)) | Deeks JJ, Higgins JPT, *Statistical algorithms in Review Manager*, Cochrane, May 2022 (and the August 2010 edition for RevMan 5), section "Standardized difference in means"; `TestMeansAndStandardDeviations::test_smd_revman5_matches_statsmodels` |
 
 **The 0.01 and 0.03 thresholds are VITALITY Study I's replication tolerance,
 verified against the paper.** Xu et al., *BMJ* 2025;389:e082068, Methods,
@@ -126,6 +128,9 @@ and labelled as such in their own metadata.
 | 0.45998 | Gate difference on its upper bound | same |
 | 0.51 | An illustrative `yi` in the input-format example, not a result | not a claim; schema illustration |
 | 0.043 | An illustrative `vi` in the same example | not a claim; schema illustration |
+| 0.62 | An illustrative printed `estimate` in the same example | not a claim; schema illustration, chosen centred in its interval on the log scale so the example raises no warning |
+| 0.41 | Its illustrative `ci_low` | same |
+| 0.94 | Its illustrative `ci_high` | same |
 
 ## 5. Claims removed, and why
 

@@ -42,10 +42,20 @@ TAU2_METHODS = ("DL", "REML", "ML", "PM")
 #: Interval methods: Wald (normal, the default) and Hartung-Knapp-Sidik-Jonkman.
 CI_METHODS = ("wald", "hksj")
 
+#: Standardised mean difference conventions: Hedges' g with RevMan 5's
+#: approximate small-sample correction (the default), Hedges' g with the exact
+#: correction and large-sample variance metafor uses, and uncorrected Cohen's d.
+SMD_METHODS = ("revman5", "metafor", "cohen")
+
+#: Measures that group means, standard deviations and sizes can produce.
+MEAN_MEASURES = {"MD", "SMD"}
+
 Measure = Literal["RR", "OR", "HR", "IRR", "MD", "SMD", "RD"]
 
 TABLE_FIELDS = ("events_treat", "total_treat", "events_control", "total_control")
 RATE_FIELDS = ("events_treat", "person_time_treat", "events_control", "person_time_control")
+INTERVAL_FIELDS = ("estimate", "ci_low", "ci_high")
+MEANS_FIELDS = ("mean_treat", "sd_treat", "n_treat", "mean_control", "sd_control", "n_control")
 
 
 class DataError(ValueError):
@@ -82,9 +92,18 @@ def _number(value: Any, what: str, *, integral: bool = False) -> float:
 class Study:
     """One study contributing to a pooled estimate.
 
-    Supply either a 2x2 table (events/total per arm) or a precomputed effect
-    with its variance. Published forest plots give one or the other; both
-    paths must work or half the corpus is unusable.
+    A study's effect can be given in whichever form the paper prints it:
+
+      - an estimate with its confidence interval, exactly as a forest plot
+        shows it ("RR 0.74 [0.56, 0.96]"): estimate, ci_low, ci_high
+      - group means, standard deviations and sizes, for MD and SMD
+      - a 2x2 table of events and totals, for RR, OR and RD
+      - event counts with person-time at risk, for IRR
+      - a precomputed effect yi with its variance vi, on the analysis scale
+
+    When a study carries more than one, a precomputed yi/vi wins, then an
+    interval, then the raw data: the more processed a number, the closer it
+    is to what the review itself pooled.
     """
 
     id: str
@@ -99,6 +118,20 @@ class Study:
     # Rate path: person-time at risk per arm, for incidence rate ratios.
     person_time_treat: float | None = None
     person_time_control: float | None = None
+    # Interval path: the effect and its confidence interval as printed, on the
+    # reporting scale (the ratio itself for RR, OR, HR and IRR, which ReMeta
+    # logs). The variance comes from the interval's width.
+    estimate: float | None = None
+    ci_low: float | None = None
+    ci_high: float | None = None
+    ci_level: float = 0.95
+    # Means path, for MD and SMD: per-arm mean, standard deviation and size.
+    mean_treat: float | None = None
+    sd_treat: float | None = None
+    n_treat: int | None = None
+    mean_control: float | None = None
+    sd_control: float | None = None
+    n_control: int | None = None
     # Provenance
     doi: str | None = None
     year: int | None = None
@@ -120,14 +153,24 @@ class Study:
         return self.yi is not None and self.vi is not None
 
     @property
+    def has_interval(self) -> bool:
+        """Whether this study supplies an estimate with its confidence interval."""
+        return all(getattr(self, name) is not None for name in INTERVAL_FIELDS)
+
+    @property
+    def has_means(self) -> bool:
+        """Whether this study supplies means, SDs and sizes for both arms."""
+        return all(getattr(self, name) is not None for name in MEANS_FIELDS)
+
+    @property
     def is_double_zero(self) -> bool:
         """Whether both arms recorded zero events.
 
         Only meaningful for a study supplied as counts. A study given as a
-        precomputed effect is never treated as a double zero, because the
-        review has already decided how to handle it.
+        precomputed effect or an interval is never treated as a double zero,
+        because the review has already decided how to handle it.
         """
-        if self.has_effect:
+        if self.has_effect or self.has_interval:
             return False
         if not (self.has_table or self.has_person_time):
             return False
@@ -157,10 +200,16 @@ class Study:
                     )
                 setattr(self, name, value)
 
-        if not self.has_table and not self.has_effect and not self.has_person_time:
+        self._check_interval(where)
+        self._check_means(where)
+
+        if not (self.has_table or self.has_effect or self.has_person_time
+                or self.has_interval or self.has_means):
             raise DataError(
-                f"{where}: needs a 2x2 table ({', '.join(TABLE_FIELDS)}), "
-                f"event counts with person-time "
+                f"{where}: needs an estimate with its confidence interval "
+                f"({', '.join(INTERVAL_FIELDS)}), group means "
+                f"({', '.join(MEANS_FIELDS)}), a 2x2 table "
+                f"({', '.join(TABLE_FIELDS)}), event counts with person-time "
                 f"({', '.join(RATE_FIELDS)}), or a precomputed effect "
                 f"('yi' with 'vi'). " + self._missing_hint()
             )
@@ -182,6 +231,70 @@ class Study:
                         f"{where}: {label} events ({events}) must be between "
                         f"0 and the {label} total ({total})"
                     )
+
+    def _check_interval(self, where: str) -> None:
+        given = [n for n in INTERVAL_FIELDS if getattr(self, n) is not None]
+        self.ci_level = _number(self.ci_level, f"{where}: 'ci_level'")
+        if not 0 < self.ci_level < 1:
+            raise DataError(
+                f"{where}: 'ci_level' is the interval's confidence level as a "
+                f"proportion, such as 0.95, got {self.ci_level:g}"
+            )
+        if not given:
+            return
+        missing = [n for n in INTERVAL_FIELDS if n not in given]
+        if missing:
+            raise DataError(
+                f"{where}: an estimate with its interval needs all of "
+                f"{', '.join(INTERVAL_FIELDS)}; add: {', '.join(missing)}"
+            )
+        for name in INTERVAL_FIELDS:
+            setattr(self, name, _number(getattr(self, name), f"{where}: {name!r}"))
+        est, low, high = self.estimate, self.ci_low, self.ci_high
+        assert est is not None and low is not None and high is not None
+        if low > high:
+            raise DataError(
+                f"{where}: 'ci_low' ({low:g}) is above 'ci_high' ({high:g}); "
+                f"are the bounds swapped?"
+            )
+        if low == high:
+            raise DataError(
+                f"{where}: the interval [{low:g}, {high:g}] has no width, so "
+                f"no variance can be taken from it"
+            )
+        if not low <= est <= high:
+            raise DataError(
+                f"{where}: the estimate {est:g} lies outside its own interval "
+                f"[{low:g}, {high:g}]; check the row was copied correctly"
+            )
+
+    def _check_means(self, where: str) -> None:
+        given = [n for n in MEANS_FIELDS if getattr(self, n) is not None]
+        if not given:
+            return
+        missing = [n for n in MEANS_FIELDS if n not in given]
+        if missing:
+            raise DataError(
+                f"{where}: group means need a mean, SD and size for both arms; "
+                f"add: {', '.join(missing)}"
+            )
+        for arm in ("treat", "control"):
+            mean, sd, n = f"mean_{arm}", f"sd_{arm}", f"n_{arm}"
+            setattr(self, mean, _number(getattr(self, mean), f"{where}: {mean!r}"))
+            sd_value = _number(getattr(self, sd), f"{where}: {sd!r}")
+            if sd_value <= 0:
+                raise DataError(
+                    f"{where}: {sd!r} is a standard deviation and must be "
+                    f"positive, got {sd_value:g}"
+                )
+            setattr(self, sd, sd_value)
+            n_value = int(_number(getattr(self, n), f"{where}: {n!r}", integral=True))
+            if n_value < 2:
+                raise DataError(
+                    f"{where}: {n!r} is a group size and must be at least 2 "
+                    f"for its SD to exist, got {n_value}"
+                )
+            setattr(self, n, n_value)
 
     def _missing_hint(self) -> str:
         if self.person_time_treat is not None or self.person_time_control is not None:
@@ -214,6 +327,7 @@ class MetaAnalysis:
     # The review's own method choices, so the gate compares like with like.
     tau2_method: str = "DL"
     ci_method: str = "wald"
+    smd_method: str = "revman5"
     title: str = ""
     source_doi: str = ""
     outcome: str = ""
@@ -252,6 +366,11 @@ class MetaAnalysis:
             raise DataError(
                 f"{where}: unknown ci_method {self.ci_method!r}. "
                 f"Use one of {', '.join(CI_METHODS)}."
+            )
+        if self.smd_method not in SMD_METHODS:
+            raise DataError(
+                f"{where}: unknown smd_method {self.smd_method!r}. "
+                f"Use one of {', '.join(SMD_METHODS)}."
             )
         if len(self.studies) < 2:
             raise DataError(

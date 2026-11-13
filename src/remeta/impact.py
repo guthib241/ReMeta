@@ -288,15 +288,20 @@ def _gate_diff_note(gate: Gate) -> str:
     return "gate detail: " + ("; ".join(parts) if parts else "no value matched")
 
 
-def _exclusion_notes(*results: PooledResult | None) -> list[str]:
-    """Report every study a pooled estimate left out, and why."""
-    seen: dict[str, str] = {}
+def _study_notes(*results: PooledResult | None) -> list[str]:
+    """Report every study a pooled estimate left out, and every input warning."""
+    excluded: dict[str, str] = {}
+    warnings: dict[str, str] = {}
     for result in results:
         if result is not None:
-            seen.update(result.excluded)
+            excluded.update(result.excluded)
+            warnings.update(result.warnings)
     return [
         f"study {sid!r} was excluded from pooling: {why}"
-        for sid, why in seen.items()
+        for sid, why in excluded.items()
+    ] + [
+        f"study {sid!r}: {why}"
+        for sid, why in warnings.items()
     ]
 
 
@@ -334,7 +339,7 @@ def analyse(
                 original.weights.get(sid, 0.0) for sid in removed
             ),
             gate=gate,
-            notes=_exclusion_notes(original) + [
+            notes=_study_notes(original) + [
                 "ReMeta could not reproduce the result this analysis reports "
                 "as published, so removing the retracted studies would say "
                 "nothing reliable about it",
@@ -352,7 +357,7 @@ def analyse(
             original=original,
             recalculated=None,
             gate=gate,
-            notes=_exclusion_notes(original),
+            notes=_study_notes(original),
         )
 
     retracted_weight = sum(original.weights.get(sid, 0.0) for sid in removed)
@@ -366,7 +371,7 @@ def analyse(
             removed=removed,
             retracted_weight_pct=retracted_weight,
             gate=gate,
-            notes=_exclusion_notes(original) + [
+            notes=_study_notes(original) + [
                 f"only {len(survivors)} study(ies) remain; the pooled result "
                 "cannot be reproduced without the retracted work"
             ],
@@ -401,7 +406,7 @@ def analyse(
     else:
         severity = Severity.MINIMAL
 
-    notes: list[str] = _exclusion_notes(original, recalculated)
+    notes: list[str] = _study_notes(original, recalculated)
     if retracted_weight >= 50:
         notes.append(
             f"retracted studies carried {retracted_weight:.1f}% of the pooled weight"

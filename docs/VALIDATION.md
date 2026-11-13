@@ -45,6 +45,54 @@ dat <- escalc(measure="RR", ai=tpos, bi=tneg, ci=cpos, di=cneg, data=dat.bcg)
 rma(yi, vi, data=dat, method="DL")
 ```
 
+### Heterogeneity estimators, intervals and effect sizes
+
+Everything beyond DerSimonian-Laird is checked against values computed by
+independent code in numpy, scipy and statsmodels, by
+`scripts/make_reference_fixtures.py`, and frozen in
+`tests/fixtures/reference_values.json`. The package itself never imports
+them; the test suite reads the frozen numbers on every commit.
+
+| What | Reference implementation | Tests |
+| --- | --- | --- |
+| Student-t and chi-square tails and quantiles | `scipy.stats` | `tests/test_distributions.py` |
+| DerSimonian-Laird and Paule-Mandel τ² | `statsmodels.stats.meta_analysis` | `TestTau2EstimatorsAgainstReferences` |
+| REML and ML τ² | direct numerical maximisation of the (restricted) likelihood in scipy, polished by a bracketing root-finder on the score | same |
+| Hartung-Knapp-Sidik-Jonkman intervals | statsmodels (`use_t`) and the closed form | `TestHartungKnapp` |
+| Prediction intervals | scipy t quantiles, Higgins, Thompson and Spiegelhalter 2009 | `TestPredictionInterval` |
+| SMD, RevMan convention | `statsmodels.stats.meta_analysis.effectsize_smd` | `TestMeansAndStandardDeviations` |
+| SMD, exact correction | `scipy.special.gammaln` | same |
+
+Six datasets are used, from strongly heterogeneous (BCG) to τ² = 0 exactly,
+with two and three studies included because that is where estimators break.
+Agreement is required to seven decimal places. On top of those, the REML
+estimate on metafor's canonical `dat.bcg` example (τ² 0.3132, log RR −0.7145,
+SE 0.1798) is asserted directly.
+
+The formulas themselves come from the software they reproduce, checked
+against the source documents rather than recalled:
+
+- **RevMan's SMD** is Hedges' adjusted g with J = 1 − 3/(4N − 9) and
+  SE = √(N/(n₁n₂) + g²/(2(N − 3.94))): Deeks and Higgins, *Statistical
+  algorithms in Review Manager*, May 2022 (and the August 2010 edition for
+  RevMan 5), section "Standardized difference in means".
+- **metafor's SMD** applies `cmicalc(mi, method=correct)` with `correct=TRUE`,
+  which is the exact gamma-function factor, and for the default
+  `vtype="LS"` uses `1/n1i + 1/n2i + yi^2/(2*npi)` with `npi` = n₁ + n₂:
+  metafor 5.2-1 source, `R/escalc.r` and `R/cmicalc.r`.
+- **Printed intervals** become variances through their width, the standard
+  approach for generic inverse-variance data (Cochrane Handbook, chapter 6,
+  sections 6.3.1 and 6.3.2), on the log scale for ratio measures.
+
+Known, deliberate differences from those references:
+
+- statsmodels reports the raw DerSimonian-Laird moment estimate, which can be
+  negative. ReMeta truncates it at zero, as RevMan and metafor do, and the
+  fixtures compare against statsmodels' fixed-effect result in that case.
+- I² is computed from Q, (Q − df)/Q, which is the formula in RevMan's
+  documentation. metafor computes I² from τ² instead. The two agree under
+  DerSimonian-Laird and differ under other estimators.
+
 ### The reproduction gate
 
 Before any verdict is formed, ReMeta recomputes the estimate **and the
@@ -119,7 +167,11 @@ bug available here, because the output looks correct. Three cases are closed
 by refusal rather than by approximation:
 
 - A **hazard ratio** cannot be derived from a 2×2 table of counts. It needs
-  time-to-event data. Supply `yi` and `vi`.
+  time-to-event data. Supply the published hazard ratio with its interval, or
+  `yi` and `vi`.
+- **Group means** give a mean difference or a standardised mean difference,
+  never a ratio. A ratio measure asked of a study that only has means is
+  refused, with the fields that would work.
 - An **incidence rate ratio** is a ratio of rates, so it needs person-time at
   risk per arm. ReMeta computes it as `log((a/PT1)/(c/PT2))` with variance
   `1/a + 1/c`, and refuses to substitute participant totals.
@@ -134,7 +186,8 @@ for a hazard ratio, and a risk ratio when asked for an incidence rate ratio.
 ### Software behaviour
 
 The test suite also covers effect-size calculation from counts (including
-zero cells, the continuity correction and double zeros), input validation and
+zero cells, the continuity correction and double zeros), from printed
+estimates with their intervals and from group means, input validation and
 error messages, all seven severity classes, leave-one-out influence, and the
 command line interface including its exit codes.
 
@@ -181,11 +234,10 @@ recalculating by hand would.
 
 ### Broader estimator coverage
 
-Only DerSimonian-Laird and inverse-variance pooling are implemented. Reviews
-that used Mantel-Haenszel, Peto, REML or Hartung-Knapp will not reproduce, and
-will correctly fail the reproduction gate rather than be silently compared
-under a different method. Adding those estimators as explicit options, each
-with its own reference validation, is future work.
+REML, ML, Paule-Mandel and Hartung-Knapp-Sidik-Jonkman are implemented as
+declared options and validated (above). Mantel-Haenszel and Peto pooling are
+not yet implemented. Reviews that used them will fail the reproduction gate
+rather than be silently compared under a different method.
 
 ### Extraction
 
@@ -199,9 +251,10 @@ claim can be made.
 
 ## Why conventional estimators
 
-ReMeta uses DerSimonian-Laird and inverse-variance pooling with
+ReMeta's default is DerSimonian-Laird and inverse-variance pooling with
 normal-approximation intervals. Better estimators exist (REML, Paule-Mandel,
-Hartung-Knapp intervals).
+Hartung-Knapp intervals), and ReMeta implements them, but only as options an
+analysis declares.
 
 Using them by default here would be a mistake. The question is *what would
 this published review have concluded without the retracted study* — so ReMeta
@@ -223,9 +276,10 @@ correctly:
 - **The inputs are yours.** ReMeta is only as good as the study-level data and
   the `retracted` flags supplied to it. It does not judge whether a study is
   trustworthy; retraction status is an input, not an output.
-- **Normal-approximation confidence intervals**, matching RevMan. These are poor
-  when very few studies remain — which is exactly what a retraction can cause.
-  Hartung-Knapp would be better but breaks method-matching (above).
+- **Normal-approximation confidence intervals by default**, matching RevMan.
+  These are poor when very few studies remain — which is exactly what a
+  retraction can cause. Hartung-Knapp is available for a review that used it,
+  but is never substituted for one that did not (above).
 - **DerSimonian-Laird τ² is unreliable with few studies**, and tends to be
   underestimated, which makes random-effects intervals too narrow. The same
   caution applies with more force after studies are removed.

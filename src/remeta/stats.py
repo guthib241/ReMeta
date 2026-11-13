@@ -2,7 +2,8 @@
 
 Implements the standard Cochrane/RevMan estimators:
 
-  - effect sizes from 2x2 tables (log RR, log OR, RD)
+  - effect sizes from 2x2 tables (log RR, log OR, RD), person-time (log
+    IRR), group means (MD, SMD) or a printed estimate with its interval
   - inverse-variance fixed-effect pooling
   - random-effects pooling with DerSimonian-Laird (the default), REML, ML or
     Paule-Mandel tau-squared (see estimators.py)
@@ -29,12 +30,16 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+from decimal import Decimal
 
 from .distributions import chi2_sf, norm_quantile, norm_sf, t_quantile, t_sf
 from .estimators import estimate_tau2
 from .model import (
     CI_METHODS,
     COUNT_MEASURES,
+    MEAN_MEASURES,
+    MEANS_FIELDS,
+    SMD_METHODS,
     TAU2_METHODS,
     RATE_MEASURES,
     RATIO_MEASURES,
@@ -65,6 +70,7 @@ def effect_size(
     measure: str,
     correction: float = 0.5,
     include_double_zero: bool = False,
+    smd_method: str = "revman5",
 ) -> tuple[float, float]:
     """Return (yi, vi) for a study on the analysis scale.
 
@@ -75,17 +81,42 @@ def effect_size(
     A study with no events in either arm raises DoubleZeroError unless
     `include_double_zero` is set: it carries no information about the
     contrast, and correcting it would hand it a weight it has not earned.
+
+    `smd_method` chooses the standardised mean difference convention when a
+    study gives group means: "revman5" (the default), "metafor" or "cohen".
     """
     if study.has_effect:
         assert study.yi is not None and study.vi is not None
         return study.yi, study.vi
 
+    if study.has_interval:
+        return _interval_effect(study, measure)
+
+    if measure in MEAN_MEASURES:
+        if study.has_means:
+            return _means_effect(study, measure, smd_method)
+        raise DataError(
+            f"study {study.id!r}: a {measure} needs group means "
+            f"({', '.join(MEANS_FIELDS)}), the published {measure} with its "
+            f"confidence interval ('estimate', 'ci_low', 'ci_high'), or a "
+            f"precomputed 'yi' with its variance 'vi'"
+        )
+
+    if study.has_means and not (study.has_table or study.has_person_time):
+        raise DataError(
+            f"study {study.id!r}: group means and SDs give a mean difference "
+            f"(MD) or a standardised mean difference (SMD), not a {measure}. "
+            f"Give the published {measure} with its confidence interval "
+            f"instead ('estimate', 'ci_low', 'ci_high')."
+        )
+
     if measure not in COUNT_MEASURES:
         raise DataError(
-            f"study {study.id!r}: {measure} cannot be derived from counts "
-            f"(only {', '.join(sorted(COUNT_MEASURES))} can). Supply a "
-            f"precomputed effect as 'yi' (on the log scale for ratio measures) "
-            f"with its variance 'vi'."
+            f"study {study.id!r}: a {measure} cannot be derived from counts "
+            f"(only {', '.join(sorted(COUNT_MEASURES))} can). Give the "
+            f"published {measure} with its confidence interval ('estimate', "
+            f"'ci_low', 'ci_high'), or 'yi' on the log scale with its "
+            f"variance 'vi'."
         )
 
     if measure in RATE_MEASURES:
@@ -196,6 +227,131 @@ def _rate_effect(
     return yi, vi
 
 
+def _interval_effect(study: Study, measure: str) -> tuple[float, float]:
+    """(yi, vi) from a printed estimate and its confidence interval.
+
+    A Wald interval is estimate +/- z * SE on the analysis scale, so the
+    standard error is the interval's width over 2z: on the log scale for
+    ratio measures, on the natural scale otherwise. The estimate itself is
+    used as printed, not the interval's midpoint.
+    """
+    est, low, high = study.estimate, study.ci_low, study.ci_high
+    assert est is not None and low is not None and high is not None
+    if measure in RATIO_MEASURES:
+        if min(est, low, high) <= 0:
+            raise DataError(
+                f"study {study.id!r}: a {measure} and its confidence bounds must "
+                f"be positive, got {est:g} [{low:g}, {high:g}]. If these are "
+                f"already on the log scale, give the estimate as 'yi' with its "
+                f"variance 'vi' instead."
+            )
+        est, low, high = math.log(est), math.log(low), math.log(high)
+    se = (high - low) / (2 * norm_quantile(study.ci_level))
+    return est, se * se
+
+
+def _half_unit(value: float) -> float:
+    """Half a unit in the last digit of `value` as it was written.
+
+    The shortest repr that round-trips a float is the decimal a reader typed
+    into JSON or CSV, so its last digit gives the precision the number was
+    printed to. A whole number counts as printed without decimals. Trailing
+    zeros are lost in parsing, which can only make this larger than the
+    truth, never smaller.
+    """
+    if value == int(value):
+        return 0.5
+    exponent = Decimal(repr(value)).as_tuple().exponent
+    assert isinstance(exponent, int)
+    return 0.5 * 10.0 ** exponent
+
+
+def _rounding_slack(value: float, on_log_scale: bool) -> float:
+    """How far rounding to the printed digits can move `value` on the analysis scale."""
+    unit = _half_unit(value)
+    if not on_log_scale:
+        return unit
+    if value <= unit:
+        return math.inf
+    return math.log(value / (value - unit))
+
+
+def interval_warning(study: Study, measure: str) -> str | None:
+    """Flag a printed estimate that sits off-centre in its own interval.
+
+    On the analysis scale a Wald interval is symmetric about its estimate.
+    Rounding each printed number moves it a little, and this allows the most
+    that rounding to the printed digits could move it. An offset beyond that
+    means the row was mistyped, or the paper's interval was not a Wald
+    interval (an exact or profile-likelihood one, say), in which case the
+    variance taken from its width is only approximate. Either way it is worth
+    a look, so it is reported rather than refused: the reproduction gate
+    decides whether it matters.
+    """
+    if study.has_effect or not study.has_interval:
+        return None
+    est, low, high = study.estimate, study.ci_low, study.ci_high
+    assert est is not None and low is not None and high is not None
+    on_log = measure in RATIO_MEASURES
+    if on_log and min(est, low, high) <= 0:
+        return None
+    to_scale = math.log if on_log else (lambda x: x)
+    offset = abs(to_scale(est) - (to_scale(low) + to_scale(high)) / 2)
+    allowed = (
+        _rounding_slack(est, on_log)
+        + (_rounding_slack(low, on_log) + _rounding_slack(high, on_log)) / 2
+    )
+    if offset <= allowed + 1e-12 * max(1.0, abs(to_scale(est))):
+        return None
+    scale = "log" if on_log else "natural"
+    return (
+        f"estimate {est:g} is off-centre in its interval [{low:g}, {high:g}] "
+        f"on the {scale} scale, by more than rounding to the printed digits "
+        f"explains; check the row was copied correctly (its variance is taken "
+        f"from the interval's width)"
+    )
+
+
+def _means_effect(study: Study, measure: str, smd_method: str) -> tuple[float, float]:
+    """MD or SMD from per-arm means, standard deviations and sizes.
+
+    MD:  m1 - m2, variance sd1^2/n1 + sd2^2/n2.
+
+    SMD: d = (m1 - m2) / s_pooled, with s_pooled the pooled within-group SD
+    on n1 + n2 - 2 degrees of freedom, then, with N = n1 + n2:
+
+      revman5  g = J d, J = 1 - 3 / (4N - 9),
+               var = N / (n1 n2) + g^2 / (2 (N - 3.94))   (RevMan 5)
+      metafor  g = J d, J = Gamma(df/2) / (sqrt(df/2) Gamma((df - 1)/2)),
+               var = 1/n1 + 1/n2 + g^2 / (2N)              (metafor "SMD")
+      cohen    d,  var = N / (n1 n2) + d^2 / (2N)          (Borenstein 2009)
+    """
+    m1, s1, n1 = study.mean_treat, study.sd_treat, study.n_treat
+    m2, s2, n2 = study.mean_control, study.sd_control, study.n_control
+    assert None not in (m1, s1, n1, m2, s2, n2)
+    m1, s1, m2, s2 = float(m1), float(s1), float(m2), float(s2)  # type: ignore[arg-type]
+    n1, n2 = int(n1), int(n2)  # type: ignore[arg-type]
+    if measure == "MD":
+        return m1 - m2, s1 * s1 / n1 + s2 * s2 / n2
+
+    if smd_method not in SMD_METHODS:
+        raise DataError(
+            f"unknown smd_method {smd_method!r}; use one of {', '.join(SMD_METHODS)}"
+        )
+    df = n1 + n2 - 2
+    total = n1 + n2
+    pooled_sd = math.sqrt(((n1 - 1) * s1 * s1 + (n2 - 1) * s2 * s2) / df)
+    d = (m1 - m2) / pooled_sd
+    if smd_method == "revman5":
+        g = (1 - 3 / (4 * total - 9)) * d
+        return g, total / (n1 * n2) + g * g / (2 * (total - 3.94))
+    if smd_method == "metafor":
+        j = math.exp(math.lgamma(df / 2) - 0.5 * math.log(df / 2) - math.lgamma((df - 1) / 2))
+        g = j * d
+        return g, 1 / n1 + 1 / n2 + g * g / (2 * total)
+    return d, total / (n1 * n2) + d * d / (2 * total)
+
+
 @dataclass
 class PooledResult:
     """The result of pooling a set of studies."""
@@ -228,6 +384,10 @@ class PooledResult:
     # least three studies only.
     pi_low: float | None = None
     pi_high: float | None = None
+    # Study id -> something about its input worth checking, such as an
+    # estimate off-centre in its own interval. The study is still pooled.
+    warnings: dict[str, str] = field(default_factory=dict)
+    smd_method: str = "revman5"
 
     @property
     def significant(self) -> bool:
@@ -256,6 +416,7 @@ def pool(
     include_double_zero: bool = False,
     tau2_method: str = "DL",
     ci_method: str = "wald",
+    smd_method: str = "revman5",
 ) -> PooledResult:
     """Pool studies into a single estimate.
 
@@ -269,10 +430,16 @@ def pool(
     (Hartung-Knapp-Sidik-Jonkman: a rescaled standard error with t on k - 1
     degrees of freedom, which also governs the p-value).
 
+    `smd_method` is the standardised mean difference convention for studies
+    given as group means: "revman5" (the default), "metafor" or "cohen".
+
     Studies with no events in either arm are dropped by default and listed in
     `PooledResult.excluded`. Set `include_double_zero` to pool them under a
     continuity correction instead, which is what some meta-analysis software
     does and what reproducing such software requires.
+
+    Inputs worth a second look, such as an estimate off-centre in its own
+    interval, are pooled as given and listed in `PooledResult.warnings`.
     """
     if len(studies) < 1:
         raise DataError("cannot pool an empty set of studies")
@@ -286,14 +453,23 @@ def pool(
         raise DataError(
             f"unknown ci_method {ci_method!r}; use one of {', '.join(CI_METHODS)}"
         )
+    if smd_method not in SMD_METHODS:
+        raise DataError(
+            f"unknown smd_method {smd_method!r}; use one of {', '.join(SMD_METHODS)}"
+        )
 
     pairs: list[tuple[str, float, float]] = []
     excluded: dict[str, str] = {}
+    warnings: dict[str, str] = {}
     for study in studies:
         try:
             pairs.append((study.id, *effect_size(
-                study, measure, include_double_zero=include_double_zero
+                study, measure, include_double_zero=include_double_zero,
+                smd_method=smd_method,
             )))
+            warning = interval_warning(study, measure)
+            if warning is not None:
+                warnings[study.id] = warning
         except DoubleZeroError as exc:
             if include_double_zero:
                 # The caller asked for these studies and this one still
@@ -322,8 +498,9 @@ def pool(
     df = k - 1
     if df > 0:
         tau2 = estimate_tau2(y, v, tau2_method)
-        # I-squared as Higgins and Thompson define it, from Q, which is what
-        # RevMan reports whatever the tau-squared estimator.
+        # I-squared as Higgins and Thompson define it, from Q, which is the
+        # formula in RevMan's documentation (Deeks and Higgins 2022). metafor
+        # computes it from tau-squared instead; the two agree under DL.
         i2 = max(0.0, (q - df) / q) * 100 if q > 0 else 0.0
         q_p = _q_p_value(q, df)
     else:
@@ -390,6 +567,8 @@ def pool(
         df=t_df,
         pi_low=pi_low,
         pi_high=pi_high,
+        warnings=warnings,
+        smd_method=smd_method,
     )
 
 
@@ -406,4 +585,5 @@ def pool_meta(
         include_double_zero=include_double_zero,
         tau2_method=ma.tau2_method,
         ci_method=ma.ci_method,
+        smd_method=ma.smd_method,
     )

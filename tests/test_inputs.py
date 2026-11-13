@@ -122,6 +122,32 @@ class TestAsymmetryWarning(unittest.TestCase):
         self.assertIn("off-centre", warnings["typo"])
         self.assertNotIn("b", warnings)
 
+    def test_never_fires_on_a_correctly_rounded_interval(self):
+        """Seeded property check: Wald intervals rounded to 1-3 decimals, both scales.
+
+        A warning on correctly copied data would teach users to ignore it.
+        """
+        import random
+        rng = random.Random(20261113)
+        checked = 0
+        for measure, ratio in (("RR", True), ("MD", False)):
+            for places in (1, 2, 3):
+                for _ in range(500):
+                    y = rng.uniform(-3, 3) if ratio else rng.uniform(-50, 50)
+                    se = rng.uniform(0.01, 1.5) if ratio else rng.uniform(0.05, 20)
+                    raw = (y, y - Z * se, y + Z * se)
+                    if ratio:
+                        raw = tuple(math.exp(x) for x in raw)
+                    est, low, high = (round(x, places) for x in raw)
+                    if low >= high or not low <= est <= high or (ratio and low <= 0):
+                        continue
+                    checked += 1
+                    study = Study(id="s", estimate=est, ci_low=low, ci_high=high)
+                    self.assertEqual(pool([study, Study(id="t", yi=0.0, vi=1.0)],
+                                          measure, "fixed").warnings, {},
+                                     msg=f"{measure} {est} [{low}, {high}]")
+        self.assertGreater(checked, 2500)
+
     def test_warning_reaches_the_impact_notes_and_json(self):
         payload = {
             "id": "asym", "measure": "RR",
@@ -256,6 +282,37 @@ class TestPrecedenceAndMixing(unittest.TestCase):
         ma = load(tmp)[0]
         self.assertEqual(ma.smd_method, "metafor")
         self.assertEqual(pool(ma.studies, "SMD", "random", smd_method="metafor").k, 2)
+
+    def test_pool_meta_uses_the_declared_smd_method(self):
+        from remeta import pool_meta
+        rows = REF["smd"][:3]
+        studies = [self._means_study(f"s{i}", row) for i, row in enumerate(rows)]
+        for method in ("revman5", "metafor", "cohen"):
+            with self.subTest(method=method):
+                ma = MetaAnalysis(id="m", measure="SMD", studies=studies, smd_method=method)
+                self.assertEqual(pool_meta(ma).estimate,
+                                 pool(studies, "SMD", "random", smd_method=method).estimate)
+                self.assertEqual(pool_meta(ma).smd_method, method)
+
+    def test_reports_name_the_smd_convention(self):
+        payload = {
+            "id": "smd", "measure": "SMD", "smd_method": "metafor",
+            "studies": [{"id": f"s{i}", **{k: row[k] for k in MEANS}}
+                        for i, row in enumerate(REF["smd"][:3])],
+        }
+        tmp = Path(tempfile.mkdtemp()) / "smd.json"
+        tmp.write_text(json.dumps(payload), encoding="utf-8")
+        _, out, _ = run_cli("check", str(tmp), "--no-color")
+        self.assertIn("Hedges' g, exact correction", out)
+        _, out, _ = run_cli("check", str(tmp), "--json")
+        self.assertEqual(json.loads(out)["results"][0]["smd_method"], "metafor")
+
+    @staticmethod
+    def _means_study(sid: str, row: dict) -> Study:
+        return Study(id=sid, **{k: row[k] for k in MEANS})
+
+
+MEANS = ("mean_treat", "sd_treat", "n_treat", "mean_control", "sd_control", "n_control")
 
 
 if __name__ == "__main__":
