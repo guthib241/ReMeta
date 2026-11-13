@@ -397,8 +397,10 @@ applied to all four cells and only when a cell is actually zero.
 
 A study with **no events in either arm** is a different case: it carries no
 information about the contrast, and correcting it would hand it a real pooled
-weight it has not earned. Such studies are dropped, and every exclusion is
-listed in the report and in the JSON, because a silently dropped row is as
+weight it has not earned. So does its mirror image, a study in which **every
+participant in both arms had the event**; RevMan treats both as undefined for
+odds and risk ratios. Such studies are dropped, and every exclusion is listed
+in the report and in the JSON, because a silently dropped row is as
 misleading as a silently wrong one. Pass `include_double_zero=True` to the
 Python API to pool them under the correction instead, which is what some
 meta-analysis software does and what reproducing that software requires.

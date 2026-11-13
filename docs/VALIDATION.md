@@ -177,11 +177,19 @@ by refusal rather than by approximation:
   `1/a + 1/c`, and refuses to substitute participant totals.
 - A study with **no events in either arm** carries no information about a
   ratio contrast, and its risk difference has a variance of exactly zero.
-  Such studies are excluded from pooling, with every exclusion recorded on
-  the result, in the report and in the JSON.
+  The same holds for a study in which **every participant in both arms had
+  the event**. RevMan adds its 0.5 correction to zero cells "except when
+  ai = ci = 0 or bi = di = 0, when the relative effect measures ORi and RRi
+  are undefined" (Deeks and Higgins 2022, "Empty cells"), and metafor's
+  `drop00` drops studies with "no events (or all events) in both arms". Such
+  studies are excluded from pooling, with every exclusion recorded on the
+  result, in the report and in the JSON.
 
 An earlier version of this code silently returned a log odds ratio when asked
 for a hazard ratio, and a risk ratio when asked for an incidence rate ratio.
+Until version 0.2.0 it also continuity-corrected an all-events study and
+pooled it: for a risk ratio the corrected variance is tiny, and in the test
+case such a study took 99.6% of the pooled weight.
 
 ### Software behaviour
 
@@ -285,8 +293,8 @@ correctly:
   caution applies with more force after studies are removed.
 - **0.5 continuity correction for zero cells**, matching RevMan's default. Known
   to bias odds ratios toward the null with rare events.
-- **Double-zero studies are excluded by default.** RevMan excludes them from
-  ratio measures too, but software differs here, so `include_double_zero=True`
+- **Double-zero and all-events studies are excluded by default.** RevMan
+  excludes them from ratio measures too, but software differs here, so `include_double_zero=True`
   restores the corrected-and-pooled behaviour for reproducing software that
   includes them. The brief for this work asked for double zeros to be kept for
   risk differences, on the grounds that RD is estimable at zero. Its point

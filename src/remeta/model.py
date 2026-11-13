@@ -67,13 +67,14 @@ class DataError(ValueError):
 
 
 class DoubleZeroError(DataError):
-    """Raised for a study with no events in either arm.
+    """Raised for a study with zero cells in both arms of the same column.
 
-    Such a study carries no information about a ratio contrast, and its risk
-    difference has a variance of exactly zero, so it cannot receive an
-    inverse-variance weight. `pool` catches this, drops the study and records
-    the exclusion rather than letting it enter the analysis with a
-    continuity-corrected weight it has not earned.
+    That is no events in either arm, or, the mirror image, the event in every
+    participant of both arms. Such a study carries no information about a
+    ratio contrast, and its risk difference has a variance of exactly zero,
+    so it cannot receive an inverse-variance weight. `pool` catches this,
+    drops the study and records the exclusion rather than letting it enter
+    the analysis with a continuity-corrected weight it has not earned.
     """
 
 
@@ -175,6 +176,18 @@ class Study:
         if not (self.has_table or self.has_person_time):
             return False
         return self.events_treat == 0 and self.events_control == 0
+
+    @property
+    def is_all_events(self) -> bool:
+        """Whether every participant in both arms had the event.
+
+        The mirror image of a double zero, and excluded for the same reason.
+        Only meaningful for a study supplied as a 2x2 table.
+        """
+        if self.has_effect or self.has_interval or not self.has_table:
+            return False
+        return (self.events_treat == self.total_treat
+                and self.events_control == self.total_control)
 
     def __post_init__(self) -> None:
         if not self.id or not isinstance(self.id, str):

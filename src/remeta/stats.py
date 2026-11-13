@@ -78,7 +78,8 @@ def effect_size(
     A continuity correction is applied only when a cell is zero, matching
     RevMan's default behaviour.
 
-    A study with no events in either arm raises DoubleZeroError unless
+    A study with no events in either arm, or with the event in every
+    participant of both arms, raises DoubleZeroError unless
     `include_double_zero` is set: it carries no information about the
     contrast, and correcting it would hand it a weight it has not earned.
 
@@ -136,17 +137,22 @@ def effect_size(
     d = n2 - c
 
     double_zero = a == 0 and c == 0
+    # The mirror image: every participant in both arms had the event. RevMan
+    # treats both cases as undefined for odds and risk ratios ("except when
+    # ai = ci = 0 or bi = di = 0"), and metafor's drop00 drops both.
+    all_events = b == 0 and d == 0
+    # Only read when one of the two holds.
+    why = "no events in either arm" if double_zero else "every participant in both arms had the event"
 
     if measure == "RD":
-        if double_zero:
+        if double_zero or all_events:
             # The point estimate is defined and equal to zero, but its
             # variance is exactly zero, so no inverse-variance weight exists.
             # There is nothing to include, which is why include_double_zero
             # does not rescue this case.
             raise DoubleZeroError(
-                f"study {study.id!r}: no events in either arm, so its risk "
-                f"difference has zero variance and cannot be given an "
-                f"inverse-variance weight"
+                f"study {study.id!r}: {why}, so its risk difference has zero "
+                f"variance and cannot be given an inverse-variance weight"
             )
         p1, p2 = a / n1, c / n2
         yi = p1 - p2
@@ -158,10 +164,10 @@ def effect_size(
             )
         return yi, vi
 
-    if double_zero and not include_double_zero:
+    if (double_zero or all_events) and not include_double_zero:
         raise DoubleZeroError(
-            f"study {study.id!r}: no events in either arm, so it carries no "
-            f"information about a {measure}"
+            f"study {study.id!r}: {why}, so it carries no information "
+            f"about a {measure}"
         )
 
     if min(a, b, c, d) == 0:
@@ -433,7 +439,8 @@ def pool(
     `smd_method` is the standardised mean difference convention for studies
     given as group means: "revman5" (the default), "metafor" or "cohen".
 
-    Studies with no events in either arm are dropped by default and listed in
+    Studies with no events in either arm, or with events in every participant
+    of both arms, are dropped by default and listed in
     `PooledResult.excluded`. Set `include_double_zero` to pool them under a
     continuity correction instead, which is what some meta-analysis software
     does and what reproducing such software requires.
@@ -480,8 +487,8 @@ def pool(
     if not pairs:
         reasons = "; ".join(f"{sid} ({why})" for sid, why in excluded.items())
         raise DataError(
-            f"no studies left to pool after excluding {len(excluded)} with "
-            f"no events in either arm: {reasons}"
+            f"no studies left to pool after excluding {len(excluded)} that "
+            f"carry no information about the contrast: {reasons}"
         )
 
     ids = [p[0] for p in pairs]
