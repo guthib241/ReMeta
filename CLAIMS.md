@@ -99,6 +99,8 @@ and labelled as such in their own metadata.
 | 0.96 | Upper bound before removal | same |
 | 0.9600 | The same, at gate precision | same |
 | 0.024 | p-value before removal | same |
+| 0.24 | Lower bound of the 95% prediction interval before removal | same; the method is checked against scipy in `TestPredictionInterval` |
+| 2.22 | Upper bound of that prediction interval | same |
 | 0.0238 | The same, as the Python API prints it | same |
 | 65% | I-squared before removal | same |
 | 0.047 | tau-squared before removal | same |
@@ -107,6 +109,8 @@ and labelled as such in their own metadata.
 | 0.68 | Lower bound after removal | `test_readme_headline_block_matches_real_output` |
 | 1.04 | Upper bound after removal | same |
 | 0.112 | p-value after removal | same |
+| 0.22 | Lower bound of the 95% prediction interval after removal | same; with three studies the t quantile has one degree of freedom, hence the width |
+| 3.30 | Upper bound of that prediction interval | same |
 | 0% | I-squared after removal | same |
 | 0.000 | tau-squared after removal | same |
 | 14.7% | Change in the point estimate | `TestShippedExamples` |

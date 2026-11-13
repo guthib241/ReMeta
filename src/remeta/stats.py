@@ -4,15 +4,19 @@ Implements the standard Cochrane/RevMan estimators:
 
   - effect sizes from 2x2 tables (log RR, log OR, RD)
   - inverse-variance fixed-effect pooling
-  - DerSimonian-Laird random-effects pooling
+  - random-effects pooling with DerSimonian-Laird (the default), REML, ML or
+    Paule-Mandel tau-squared (see estimators.py)
+  - Wald or Hartung-Knapp-Sidik-Jonkman intervals, and prediction intervals
   - Cochran's Q, I-squared, tau-squared
 
-These are deliberately the *conventional* estimators rather than better modern
-ones (REML, Hartung-Knapp). ReMeta's question is "what would this published
-review have concluded without the retracted study", so it must reproduce the
-method the review actually used. Using a better estimator would change the
-answer for reasons unrelated to the retraction, which is the one thing this
-tool must never do.
+The default is deliberately the *conventional* method, DerSimonian-Laird with
+a Wald interval, rather than a better modern one. ReMeta's question is "what
+would this published review have concluded without the retracted study", so
+it must reproduce the method the review actually used. Silently using a
+better estimator would change the answer for reasons unrelated to the
+retraction, which is the one thing this tool must never do. The alternatives
+exist so a review that used them can be reproduced, and are chosen
+explicitly on the analysis.
 
 References:
   DerSimonian R, Laird N. Meta-analysis in clinical trials. Control Clin
@@ -26,9 +30,12 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
-from .distributions import chi2_sf, norm_quantile, norm_sf
+from .distributions import chi2_sf, norm_quantile, norm_sf, t_quantile, t_sf
+from .estimators import estimate_tau2
 from .model import (
+    CI_METHODS,
     COUNT_MEASURES,
+    TAU2_METHODS,
     RATE_MEASURES,
     RATIO_MEASURES,
     TABLE_MEASURES,
@@ -211,6 +218,16 @@ class PooledResult:
     # Study id -> why it was left out of this pooled estimate. A silently
     # dropped row would be as misleading as a silently wrong one.
     excluded: dict[str, str] = field(default_factory=dict)
+    tau2_method: str = "DL"
+    ci_method: str = "wald"
+    # Degrees of freedom of the t distribution behind the interval and the
+    # p-value, under Hartung-Knapp-Sidik-Jonkman; None for a Wald interval.
+    df: int | None = None
+    # Prediction interval for the effect in a new study (Higgins, Thompson
+    # and Spiegelhalter 2009), on the reporting scale. Random effects with at
+    # least three studies only.
+    pi_low: float | None = None
+    pi_high: float | None = None
 
     @property
     def significant(self) -> bool:
@@ -237,12 +254,20 @@ def pool(
     model: str = "random",
     confidence: float = 0.95,
     include_double_zero: bool = False,
+    tau2_method: str = "DL",
+    ci_method: str = "wald",
 ) -> PooledResult:
     """Pool studies into a single estimate.
 
-    `model` is "random" (DerSimonian-Laird) or "fixed" (inverse variance).
+    `model` is "random" or "fixed" (inverse variance). Under random effects,
+    `tau2_method` chooses the between-study variance estimator: "DL"
+    (DerSimonian-Laird, the default), "REML", "ML" or "PM" (Paule-Mandel).
     tau-squared, Q and I-squared are reported for both models; under the fixed
     model they describe the heterogeneity without being used for weighting.
+
+    `ci_method` is "wald" (normal, the default) or "hksj"
+    (Hartung-Knapp-Sidik-Jonkman: a rescaled standard error with t on k - 1
+    degrees of freedom, which also governs the p-value).
 
     Studies with no events in either arm are dropped by default and listed in
     `PooledResult.excluded`. Set `include_double_zero` to pool them under a
@@ -253,6 +278,14 @@ def pool(
         raise DataError("cannot pool an empty set of studies")
     if model not in ("random", "fixed"):
         raise DataError(f"unknown model {model!r}; use 'random' or 'fixed'")
+    if tau2_method not in TAU2_METHODS:
+        raise DataError(
+            f"unknown tau2_method {tau2_method!r}; use one of {', '.join(TAU2_METHODS)}"
+        )
+    if ci_method not in CI_METHODS:
+        raise DataError(
+            f"unknown ci_method {ci_method!r}; use one of {', '.join(CI_METHODS)}"
+        )
 
     pairs: list[tuple[str, float, float]] = []
     excluded: dict[str, str] = {}
@@ -288,8 +321,9 @@ def pool(
     q = sum(wi * (yi - theta_fe) ** 2 for wi, yi in zip(w, y))
     df = k - 1
     if df > 0:
-        c_term = sum_w - sum(wi**2 for wi in w) / sum_w
-        tau2 = max(0.0, (q - df) / c_term) if c_term > 0 else 0.0
+        tau2 = estimate_tau2(y, v, tau2_method)
+        # I-squared as Higgins and Thompson define it, from Q, which is what
+        # RevMan reports whatever the tau-squared estimator.
         i2 = max(0.0, (q - df) / q) * 100 if q > 0 else 0.0
         q_p = _q_p_value(q, df)
     else:
@@ -301,14 +335,38 @@ def pool(
 
     sum_w_star = sum(w_star)
     theta = sum(wi * yi for wi, yi in zip(w_star, y)) / sum_w_star
-    se = math.sqrt(1.0 / sum_w_star)
+    se_wald = math.sqrt(1.0 / sum_w_star)
 
-    z_crit = Z_95 if abs(confidence - 0.95) < 1e-12 else z_quantile(confidence)
-    lo_log, hi_log = theta - z_crit * se, theta + z_crit * se
-    p = 2 * _norm_sf(abs(theta / se)) if se > 0 else 1.0
+    t_df: int | None = None
+    if ci_method == "wald":
+        se = se_wald
+        crit = Z_95 if abs(confidence - 0.95) < 1e-12 else z_quantile(confidence)
+        p = 2 * _norm_sf(abs(theta / se)) if se > 0 else 1.0
+    else:
+        if k < 2:
+            raise DataError(
+                "the Hartung-Knapp-Sidik-Jonkman interval needs at least 2 "
+                "studies; use ci_method 'wald'"
+            )
+        t_df = k - 1
+        scale = sum(wi * (yi - theta) ** 2 for wi, yi in zip(w_star, y)) / t_df
+        se = math.sqrt(scale / sum_w_star)
+        crit = t_quantile(confidence, t_df)
+        if se > 0:
+            p = 2 * t_sf(abs(theta / se), t_df)
+        else:
+            p = 1.0 if theta == 0 else 0.0
+    lo_log, hi_log = theta - crit * se, theta + crit * se
 
     is_ratio = measure in RATIO_MEASURES
     transform = math.exp if is_ratio else (lambda x: x)
+
+    pi_low = pi_high = None
+    if model == "random" and k >= 3:
+        # Higgins, Thompson and Spiegelhalter (2009): t on k - 2 df, with the
+        # random-effects standard error of the mean, not the HKSJ one.
+        half = t_quantile(confidence, k - 2) * math.sqrt(tau2 + se_wald ** 2)
+        pi_low, pi_high = transform(theta - half), transform(theta + half)
 
     return PooledResult(
         estimate=transform(theta),
@@ -327,6 +385,11 @@ def pool(
         weights={sid: 100.0 * wi / sum_w_star for sid, wi in zip(ids, w_star)},
         confidence=confidence,
         excluded=excluded,
+        tau2_method=tau2_method,
+        ci_method=ci_method,
+        df=t_df,
+        pi_low=pi_low,
+        pi_high=pi_high,
     )
 
 
@@ -335,10 +398,12 @@ def pool_meta(
     studies: list[Study] | None = None,
     include_double_zero: bool = False,
 ) -> PooledResult:
-    """Pool a MetaAnalysis using its own declared measure and model."""
+    """Pool a MetaAnalysis using its own declared measure, model and methods."""
     return pool(
         ma.studies if studies is None else studies,
         measure=ma.measure,
         model=ma.model,
         include_double_zero=include_double_zero,
+        tau2_method=ma.tau2_method,
+        ci_method=ma.ci_method,
     )

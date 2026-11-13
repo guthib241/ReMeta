@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 
 from .model import MetaAnalysis
-from .stats import PooledResult, pool
+from .stats import PooledResult, pool_meta
 
 #: Default percentage change in the point estimate counted as substantial.
 SUBSTANTIAL_THRESHOLD = 10.0
@@ -197,7 +197,7 @@ def check_gate(ma: MetaAnalysis, computed: PooledResult | None = None) -> Gate:
         return Gate(state=GateState.UNANCHORED)
 
     if computed is None:
-        computed = pool(ma.studies, ma.measure, ma.model)
+        computed = pool_meta(ma)
     pairs = _pairs_to_check(ma, computed)
     diffs = [abs(c - r) for _, r, c in pairs]
 
@@ -320,7 +320,7 @@ def analyse(
     removed = [s.id for s in ma.retracted_studies]
     survivors = ma.surviving_studies
 
-    original = pool(ma.studies, ma.measure, ma.model)
+    original = pool_meta(ma)
     gate = check_gate(ma, original)
 
     if not gate.ok and gate.anchored:
@@ -372,7 +372,7 @@ def analyse(
             ],
         )
 
-    recalculated = pool(survivors, ma.measure, ma.model)
+    recalculated = pool_meta(ma, survivors)
 
     null = ma.null_value
     evolution = _percent_change(recalculated.estimate, original.estimate)
@@ -443,7 +443,7 @@ def leave_one_out(ma: MetaAnalysis) -> dict[str, PooledResult]:
         rest = [s for s in ma.studies if s.id != study.id]
         if len(rest) < 2:
             continue
-        results[study.id] = pool(rest, ma.measure, ma.model)
+        results[study.id] = pool_meta(ma, rest)
     return results
 
 
@@ -455,7 +455,7 @@ def fragility(ma: MetaAnalysis) -> tuple[str | None, float]:
     changing" before the bad study is found. Returns (None, 0.0) when the
     analysis is too small for a leave-one-out pass.
     """
-    baseline = pool(ma.studies, ma.measure, ma.model)
+    baseline = pool_meta(ma)
     worst_id, worst_shift = None, 0.0
     for sid, result in leave_one_out(ma).items():
         shift = _percent_change(result.estimate, baseline.estimate)

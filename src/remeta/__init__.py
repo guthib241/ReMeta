@@ -31,12 +31,14 @@ from .impact import (
     precision_tolerance,
 )
 from .model import (
+    CI_METHODS,
     COUNT_MEASURES,
     DIFFERENCE_MEASURES,
     MEASURES,
     RATE_MEASURES,
     RATIO_MEASURES,
     TABLE_MEASURES,
+    TAU2_METHODS,
     DataError,
     DoubleZeroError,
     MetaAnalysis,
@@ -78,6 +80,8 @@ __all__ = [
     "TABLE_MEASURES",
     "RATE_MEASURES",
     "COUNT_MEASURES",
+    "TAU2_METHODS",
+    "CI_METHODS",
     # statistics
     "PooledResult",
     "effect_size",

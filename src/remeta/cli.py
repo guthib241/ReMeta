@@ -32,7 +32,7 @@ from .impact import (
     leave_one_out,
 )
 from .model import DataError, MetaAnalysis, load
-from .stats import PooledResult, pool
+from .stats import PooledResult, pool_meta
 
 PROG = "remeta"
 
@@ -79,6 +79,24 @@ ACTION = {
 }
 
 MODEL_LABEL = {"random": "random-effects", "fixed": "fixed-effect"}
+
+TAU2_LABEL = {
+    "DL": "DerSimonian-Laird",
+    "REML": "REML",
+    "ML": "maximum likelihood",
+    "PM": "Paule-Mandel",
+}
+
+CI_LABEL = {"wald": "Wald CI", "hksj": "Hartung-Knapp CI"}
+
+
+def describe_model(ma: MetaAnalysis) -> str:
+    """The model and every method choice behind it, in one line."""
+    if ma.model == "fixed":
+        detail = f"inverse variance, {CI_LABEL[ma.ci_method]}"
+    else:
+        detail = f"{TAU2_LABEL[ma.tau2_method]}, {CI_LABEL[ma.ci_method]}"
+    return f"{MODEL_LABEL[ma.model]} ({detail})"
 
 #: Printed whenever an analysis declares simulated_removal. There is no flag
 #: to suppress it and there must never be one: without it a reader sees real
@@ -142,6 +160,10 @@ def _pooled_block(title: str, result: PooledResult, measure: str, indent: str = 
     lines.append(
         f"{indent}{'95% CI':<7} {fmt_value(result.ci_low)}–{fmt_value(result.ci_high)}"
     )
+    if result.pi_low is not None and result.pi_high is not None:
+        lines.append(
+            f"{indent}{'95% PI':<7} {fmt_value(result.pi_low)}–{fmt_value(result.pi_high)}"
+        )
     lines.append(f"{indent}{'p':<7} {fmt_p(result.p_value)}")
     lines.append(
         f"{indent}{result.k} studies, I² {result.i_squared:.0f}%, "
@@ -194,7 +216,7 @@ def render_analysis(
     if ma.outcome:
         out.append(f"Outcome:  {ma.outcome}")
     out.append(f"Measure:  {ma.measure}")
-    out.append(f"Model:    {MODEL_LABEL[ma.model]}")
+    out.append(f"Model:    {describe_model(ma)}")
     out.append(
         f"Studies:  {len(ma.studies)} ({n_retracted} retracted)"
         if n_retracted
@@ -262,7 +284,7 @@ def _loo_block(ma: MetaAnalysis, color: bool) -> list[str]:
         out.append("  too few studies to assess")
         out.append("")
         return out
-    base = pool(ma.studies, ma.measure, ma.model).estimate
+    base = pool_meta(ma).estimate
     rows = []
     for sid, res in results.items():
         shift = 100.0 * (res.estimate - base) / abs(base) if base else 0.0
@@ -363,6 +385,11 @@ def _pooled_dict(result: PooledResult | None) -> dict | None:
         "q": round(result.q, 4),
         "q_df": result.q_df,
         "model": result.model,
+        "tau2_method": result.tau2_method,
+        "ci_method": result.ci_method,
+        "t_df": result.df,
+        "pi_low": None if result.pi_low is None else round(result.pi_low, 6),
+        "pi_high": None if result.pi_high is None else round(result.pi_high, 6),
         "excluded": result.excluded,
     }
 

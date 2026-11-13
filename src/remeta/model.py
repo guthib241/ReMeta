@@ -35,6 +35,13 @@ COUNT_MEASURES = TABLE_MEASURES | RATE_MEASURES
 
 MODELS = ("random", "fixed")
 
+#: Between-study variance estimators: DerSimonian-Laird (the default),
+#: restricted maximum likelihood, maximum likelihood, Paule-Mandel.
+TAU2_METHODS = ("DL", "REML", "ML", "PM")
+
+#: Interval methods: Wald (normal, the default) and Hartung-Knapp-Sidik-Jonkman.
+CI_METHODS = ("wald", "hksj")
+
 Measure = Literal["RR", "OR", "HR", "IRR", "MD", "SMD", "RD"]
 
 TABLE_FIELDS = ("events_treat", "total_treat", "events_control", "total_control")
@@ -204,6 +211,9 @@ class MetaAnalysis:
     measure: Measure
     studies: list[Study]
     model: Literal["random", "fixed"] = "random"
+    # The review's own method choices, so the gate compares like with like.
+    tau2_method: str = "DL"
+    ci_method: str = "wald"
     title: str = ""
     source_doi: str = ""
     outcome: str = ""
@@ -232,6 +242,16 @@ class MetaAnalysis:
             raise DataError(
                 f"{where}: unknown model {self.model!r}. "
                 f"Use {' or '.join(repr(m) for m in MODELS)}."
+            )
+        if self.tau2_method not in TAU2_METHODS:
+            raise DataError(
+                f"{where}: unknown tau2_method {self.tau2_method!r}. "
+                f"Use one of {', '.join(TAU2_METHODS)}."
+            )
+        if self.ci_method not in CI_METHODS:
+            raise DataError(
+                f"{where}: unknown ci_method {self.ci_method!r}. "
+                f"Use one of {', '.join(CI_METHODS)}."
             )
         if len(self.studies) < 2:
             raise DataError(

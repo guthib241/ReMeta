@@ -24,18 +24,20 @@ Analysis: example-significance-loss
 Title:    Worked example: retraction removes statistical significance
 Outcome:  Synthetic outcome
 Measure:  RR
-Model:    random-effects
+Model:    random-effects (DerSimonian-Laird, Wald CI)
 Studies:  4 (1 retracted)
 
 Original
   RR      0.74
   95% CI  0.56–0.96
+  95% PI  0.24–2.22
   p       0.024
   4 studies, I² 65%, τ² 0.047
 
 After removing retracted studies
   RR      0.84
   95% CI  0.68–1.04
+  95% PI  0.22–3.30
   p       0.112
   3 studies, I² 0%, τ² 0.000
 
@@ -289,6 +291,7 @@ variance, whichever the published forest plot gives you.
 | `measure` | yes | Effect measure (see below). |
 | `studies` | yes | At least two studies. |
 | `model` | no | `random` (default) or `fixed`. |
+| `tau2_method`, `ci_method` | no | The review's heterogeneity estimator and interval method. See below. |
 | `title`, `outcome` | no | Free text, shown in the report. |
 | `source_doi`, `is_primary_outcome` | no | Provenance. |
 | `reported_estimate` | no | What the paper printed, for the reproduction gate. |
@@ -332,13 +335,25 @@ data and cannot be reconstructed from counts at all. ReMeta refuses both
 rather than quietly computing a different quantity under the label you asked
 for, and says which field to supply instead.
 
-Two models are available, both conventional by design:
+Declare the model the review used, and ReMeta reproduces it:
 
-- `random` — DerSimonian-Laird random effects (the default)
-- `fixed` — inverse-variance fixed effect
+| Field | Options | Default |
+| --- | --- | --- |
+| `model` | `random`, `fixed` (inverse variance) | `random` |
+| `tau2_method` | `DL` DerSimonian-Laird, `REML`, `ML`, `PM` Paule-Mandel | `DL` |
+| `ci_method` | `wald`, `hksj` Hartung-Knapp-Sidik-Jonkman | `wald` |
 
-Cochran's Q, τ² and I² are reported for both. Under the fixed model they
-describe the heterogeneity in the data without being used for weighting.
+The defaults are the conventional choices most published reviews used, and
+they never change silently. The alternatives exist because reviews used them:
+RevMan made REML its default for new random-effects analyses in 2024, and
+metafor has always defaulted to it.
+
+Random-effects results also carry a 95% prediction interval, the range in
+which the effect of a new study would be expected to fall, using Higgins,
+Thompson and Spiegelhalter's t-based form. It needs at least three studies.
+
+Cochran's Q, τ² and I² are reported for every model. I² is computed from Q,
+as RevMan reports it, whichever τ² estimator is used.
 
 Zero cells in a 2×2 table get RevMan's default 0.5 continuity correction,
 applied to all four cells and only when a cell is actually zero.

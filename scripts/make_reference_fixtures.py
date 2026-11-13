@@ -15,7 +15,8 @@ itself:
   Hartung-Knapp-Sidik-Jonkman      statsmodels ("random effect wls", use_t)
   REML and ML                      direct numerical maximisation of the
                                    (restricted) log-likelihood with scipy,
-                                   a different algorithm from ReMeta's
+                                   then polished by a bracketing root-finder
+                                   on the score; both differ from ReMeta's
                                    fixed-point iteration
   prediction intervals             scipy t quantiles, Higgins et al. 2009
   SMD, RevMan 5 convention         statsmodels effectsize_smd
@@ -44,7 +45,7 @@ import numpy as np
 import scipy
 import statsmodels
 from scipy import stats
-from scipy.optimize import minimize_scalar
+from scipy.optimize import brentq, minimize_scalar
 from scipy.special import gammaln
 from statsmodels.stats.contingency_tables import StratifiedTable
 from statsmodels.stats.meta_analysis import combine_effects, effectsize_smd
@@ -112,6 +113,22 @@ def tau2_statsmodels(y, v, method):
 
 
 def tau2_likelihood(y, v, restricted):
+    """REML or ML tau-squared, in two independent steps.
+
+    First, direct maximisation of the log-likelihood with a bounded scalar
+    optimiser. That locates the optimum without using any derivative, but
+    optimising by function value only pins it to about the square root of
+    machine precision, roughly 1e-8 here.
+
+    Then, Brent's bracketing root-finder on the analytical score polishes it
+    to full precision. The two must agree to 1e-6, which independently checks
+    the score's derivation against the likelihood itself.
+
+    A 60-digit check on the three_heterogeneous ML case showed why the second
+    step is needed: the optimiser alone was off by 5.4e-9, enough to fail a
+    seven-decimal comparison once a t quantile on one degree of freedom
+    multiplies it by twelve.
+    """
     y, v = np.asarray(y), np.asarray(v)
 
     def nll(t2):
@@ -122,15 +139,29 @@ def tau2_likelihood(y, v, restricted):
             out += 0.5 * np.log(w.sum())
         return out
 
+    def score(t2):
+        w = 1 / (v + t2)
+        mu = (w * y).sum() / w.sum()
+        out = w.sum() - (w ** 2 * (y - mu) ** 2).sum()
+        if restricted:
+            out -= (w ** 2).sum() / w.sum()
+        return 0.5 * out
+
     upper = max(10.0, 10 * float(np.var(y)) + 10 * float(v.max()))
     r = minimize_scalar(nll, bounds=(0.0, upper), method="bounded",
                         options={"xatol": 1e-13, "maxiter": 5000})
-    t2 = float(r.x)
-    # A bounded optimiser lands a hair above zero when the optimum is on the
-    # boundary; snap it there if zero is at least as good.
-    if nll(0.0) <= nll(t2):
-        t2 = 0.0
-    return t2
+    rough = float(r.x)
+    # On the boundary the likelihood is maximised at zero.
+    if nll(0.0) <= nll(rough) or score(0.0) >= 0:
+        return 0.0
+    low, high = rough / 2, rough * 2
+    while score(low) > 0:
+        low /= 2
+    while score(high) < 0:
+        high *= 2
+    precise = brentq(score, low, high, xtol=1e-16, rtol=4 * np.finfo(float).eps, maxiter=500)
+    assert abs(precise - rough) < 1e-6, (precise, rough)
+    return float(precise)
 
 
 def summarise(y, v, t2):
