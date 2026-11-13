@@ -80,5 +80,5 @@ change the public API; every such change is listed here.
   DerSimonian-Laird and inverse-variance pooling validated against the BCG
   trials.
 
-[0.2.0]: https://github.com/guthib241/ReMeta/compare/v0.1.0...v0.2.0
-[0.1.0]: https://github.com/guthib241/ReMeta/tree/v0.1.0
+[0.2.0]: https://github.com/guthib241/ReMeta/compare/3239776...6ff5e64
+[0.1.0]: https://github.com/guthib241/ReMeta/tree/3239776
