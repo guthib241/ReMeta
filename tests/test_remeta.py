@@ -913,6 +913,9 @@ class TestShippedExamples(unittest.TestCase):
         "example-significance-loss.json": Severity.SIGNIFICANCE,
         "example-direction-reversal.json": Severity.REVERSED,
         "example-unverified.json": Severity.UNVERIFIED,
+        # Under its declared DerSimonian-Laird method; under REML it would be
+        # a minimal shift, which is the point of that example.
+        "example-method-sensitive.json": Severity.SIGNIFICANCE,
     }
 
     def test_every_example_demonstrates_its_claim(self):

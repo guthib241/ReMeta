@@ -685,14 +685,19 @@ def reporting_scale(measure: str):
 def pool_meta(
     ma: MetaAnalysis,
     studies: list[Study] | None = None,
-    include_double_zero: bool = False,
+    include_double_zero: bool | None = None,
 ) -> PooledResult:
-    """Pool a MetaAnalysis using its own declared measure, model and methods."""
+    """Pool a MetaAnalysis using its own declared measure, model and methods.
+
+    `include_double_zero` overrides the analysis's own setting when given.
+    """
     return pool(
         ma.studies if studies is None else studies,
         measure=ma.measure,
         model=ma.model,
-        include_double_zero=include_double_zero,
+        include_double_zero=(
+            ma.include_double_zero if include_double_zero is None else include_double_zero
+        ),
         tau2_method=ma.tau2_method,
         ci_method=ma.ci_method,
         smd_method=ma.smd_method,

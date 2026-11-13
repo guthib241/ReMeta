@@ -392,6 +392,9 @@ class MetaAnalysis:
     ci_method: str = "wald"
     smd_method: str = "revman5"
     pooling: str = "IV"
+    # Pool no-event and all-event studies under the continuity correction
+    # instead of excluding them, as some software does.
+    include_double_zero: bool = False
     title: str = ""
     source_doi: str = ""
     outcome: str = ""
@@ -430,6 +433,11 @@ class MetaAnalysis:
             raise DataError(
                 f"{where}: unknown ci_method {self.ci_method!r}. "
                 f"Use one of {', '.join(CI_METHODS)}."
+            )
+        if not isinstance(self.include_double_zero, bool):
+            raise DataError(
+                f"{where}: 'include_double_zero' must be true or false, got "
+                f"{self.include_double_zero!r}"
             )
         if self.smd_method not in SMD_METHODS:
             raise DataError(
@@ -473,6 +481,13 @@ class MetaAnalysis:
     def null_value(self) -> float:
         """Value indicating no effect, on the reporting scale."""
         return 1.0 if self.is_ratio else 0.0
+
+    @property
+    def uses_means(self) -> bool:
+        """Whether any study's SMD is computed here from group means."""
+        return self.measure == "SMD" and any(
+            s.has_means and not s.has_effect and not s.has_interval for s in self.studies
+        )
 
     @property
     def retracted_studies(self) -> list[Study]:

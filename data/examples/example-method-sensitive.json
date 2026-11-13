@@ -1,0 +1,22 @@
+{
+  "id": "example-method-sensitive",
+  "measure": "RR",
+  "model": "random",
+  "title": "Worked example: the verdict depends on an unreported method choice",
+  "outcome": "Synthetic outcome",
+  "reported_estimate": 0.74,
+  "reported_ci_low": 0.56,
+  "reported_ci_high": 0.97,
+  "metadata": {
+    "purpose": "Synthetic data demonstrating a METHOD-SENSITIVE fingerprint. The published values are a DerSimonian-Laird random-effects result rounded to two decimals, and they reproduce under REML as well. The two methods disagree about whether removing the retracted study changes significance, so the verdict depends on a method the published numbers cannot identify. Found by a seeded search (Python random.Random(11)). Not real trial data.",
+    "try": "remeta fingerprint data/examples/example-method-sensitive.json"
+  },
+  "studies": [
+    {"id": "Retracted 2014", "yi": -0.47, "vi": 0.115, "retracted": true, "retraction_reason": "Data fabrication"},
+    {"id": "Trial B 2015", "yi": 0.03, "vi": 0.01},
+    {"id": "Trial C 2016", "yi": -0.67, "vi": 0.11},
+    {"id": "Trial D 2017", "yi": -0.38, "vi": 0.118},
+    {"id": "Trial E 2019", "yi": -0.46, "vi": 0.018},
+    {"id": "Trial F 2021", "yi": -0.21, "vi": 0.096}
+  ]
+}

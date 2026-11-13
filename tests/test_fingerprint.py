@@ -121,6 +121,11 @@ class TestVerdicts(unittest.TestCase):
         self.assertIn(Severity.SIGNIFICANCE, severities)
         self.assertIn(Severity.MINIMAL, severities)
 
+    def test_the_shipped_example_is_method_sensitive(self):
+        result = fingerprint(load(EXAMPLES_DIR / "example-method-sensitive.json")[0])
+        self.assertIs(result.verdict, FingerprintVerdict.METHOD_SENSITIVE)
+        self.assertTrue(result.declared.reproduced)
+
     def test_not_reproduced_when_no_method_reproduces(self):
         result = fingerprint(load(UNVERIFIED)[0])
         self.assertEqual(result.reproducing, [])

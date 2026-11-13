@@ -224,6 +224,7 @@ you asked it. That is deliberate. Try it:
 remeta check data/examples/example-unverified.json    # exits 3
 ```
 
+<!-- output: check data/examples/example-unverified.json -->
 ```text
 GATE: FAILED — cannot reproduce the published result; no verdict is issued
   ! estimate  published 0.3000     computed 0.7351     difference +0.43509   tolerance 0.01
@@ -234,7 +235,62 @@ GATE: FAILED — cannot reproduce the published result; no verdict is issued
 When this happens, the input rows do not produce the published result. The
 usual causes are an extraction error, a different pooling method, or a
 different set of included studies. All of them are things to investigate in
-the data, and none of them is a conclusion about the review.
+the data, and none of them is a conclusion about the review. When the method
+is the suspect, `remeta fingerprint` tries them all (below).
+
+## Method fingerprint
+
+A methods section often does not say which τ² estimator, interval or pooling
+method produced the forest plot, and programs default differently. Rounded
+to two decimals, several methods can reproduce the same published numbers.
+That matters only if they disagree about the retraction, so the fingerprint
+asks exactly that: it runs every method ReMeta implements that the data
+allow, keeps the ones that pass the reproduction gate, and compares their
+verdicts.
+
+```bash
+remeta fingerprint data/examples/example-method-sensitive.json    # exits 1
+```
+
+<!-- output: fingerprint data/examples/example-method-sensitive.json -->
+```text
+Analysis:   example-method-sensitive
+Published:  RR 0.74 (0.56–0.97)
+
+  ✗  fixed · inverse variance                    0.82 (0.71–0.94)    not reproduced
+  ✓  random · DerSimonian-Laird · Wald           0.74 (0.56–0.97)    SIGNIFICANCE CHANGED  · declared
+  ✓  random · DerSimonian-Laird · Hartung-Knapp  0.74 (0.56–0.97)    SIGNIFICANCE CHANGED
+  ✓  random · REML · Wald                        0.74 (0.57–0.96)    MINIMAL SHIFT
+  ✓  random · REML · Hartung-Knapp               0.74 (0.56–0.98)    SIGNIFICANCE CHANGED
+  ✗  random · ML · Wald                          0.75 (0.59–0.95)    not reproduced
+  ✗  random · ML · Hartung-Knapp                 0.75 (0.57–0.99)    not reproduced
+  ✗  random · Paule-Mandel · Wald                0.76 (0.61–0.94)    not reproduced
+  ✗  random · Paule-Mandel · Hartung-Knapp       0.76 (0.57–1.01)    not reproduced
+
+Reproduced by 4 of 9 methods, which disagree: 3 SIGNIFICANCE CHANGED, 1 MINIMAL SHIFT.
+Fingerprint: METHOD-SENSITIVE — the published numbers cannot tell these
+  methods apart, and they reach different verdicts; check the review's methods
+  section and declare the method it used.
+```
+
+Here the published interval cannot tell DerSimonian-Laird from REML, and the
+two disagree about whether removing the retracted trial changes significance.
+A reader should find out from the review which one it used, and declare it,
+before trusting either verdict.
+
+| Fingerprint | Meaning | Exit |
+| --- | --- | --- |
+| `ROBUST` | Every method that reproduces the published result reaches the same verdict. | `0` |
+| `METHOD-SENSITIVE` | Reproducing methods disagree, so the verdict hinges on a choice the published numbers cannot settle. | `1` |
+| `NOT REPRODUCED` | No method reproduces the published result. Check the input. | `3` |
+| `UNANCHORED` | Nothing published to compare against. | `3` |
+
+The candidates are inverse variance with a fixed effect and with random
+effects under each τ² estimator and interval method; Mantel-Haenszel and Peto
+when every study is a 2×2 table; each SMD convention when the SMD comes from
+group means; and the inclusion of no-event studies when there are any. A
+seeded test publishes 150 synthetic analyses to two decimals under a random
+true method and checks the fingerprint recovers that method every time.
 
 ## Simulated removal
 
@@ -578,6 +634,18 @@ that trial has been questioned yet.
 | Option | Effect |
 | --- | --- |
 | `--threshold PCT` | Percent shift at which a result is called fragile (default 20). |
+| `--no-color` | Disable coloured output. |
+
+### `remeta fingerprint FILE [FILE ...]`
+
+Run every method ReMeta implements that the data allow, keep those that
+reproduce the published estimate and interval, and report whether they agree
+on the retraction verdict. See [Method fingerprint](#method-fingerprint).
+
+| Option | Effect |
+| --- | --- |
+| `--json` | Print machine-readable JSON: every method tried, its numbers, gate state and verdict. |
+| `--threshold PCT` | Percent change counted as substantial (default 10). |
 | `--no-color` | Disable coloured output. |
 
 Colour is also disabled automatically when output is not a terminal, or when

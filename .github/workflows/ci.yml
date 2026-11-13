@@ -60,6 +60,12 @@ jobs:
           # The gate fires and refuses to issue a verdict.
           expect_exit 3 remeta check data/examples/example-unverified.json
           expect_exit 3 remeta check data/examples/example-unverified.json --json
+          # The fingerprint: robust, method-sensitive, and not reproduced.
+          expect_exit 0 remeta fingerprint data/examples/example-significance-loss.json
+          expect_exit 1 remeta fingerprint data/examples/example-method-sensitive.json
+          expect_exit 1 remeta fingerprint data/examples/example-method-sensitive.json --json
+          expect_exit 3 remeta fingerprint data/examples/example-unverified.json
+          expect_exit 1 remeta check data/examples/example-method-sensitive.json
 
   claims:
     name: every number traces to a source

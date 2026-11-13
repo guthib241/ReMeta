@@ -4,12 +4,21 @@
     remeta check <file.json> --json     machine-readable output
     remeta check <file.json> --loo      leave-one-out influence table
     remeta fragility <file.json>        which study is each result leaning on
+    remeta fingerprint <file.json>      which methods reproduce the published
+                                        result, and does the verdict depend on it
 
-Exit codes:
+Exit codes (check):
     0  nothing actionable
     1  at least one analysis needs human reassessment
     2  usage or data error
     3  at least one analysis failed the reproduction gate
+
+Exit codes (fingerprint):
+    0  every analysis is robust to the method
+    1  at least one analysis is method-sensitive
+    2  usage or data error
+    3  at least one analysis could not be reproduced by any method, or had
+       nothing published to compare against
 """
 
 from __future__ import annotations
@@ -31,6 +40,7 @@ from .impact import (
     fragility,
     leave_one_out,
 )
+from .fingerprint import Fingerprint, FingerprintVerdict, Method, fingerprint
 from .model import DataError, MetaAnalysis, load
 from .stats import PooledResult, pool_meta
 
@@ -96,13 +106,6 @@ SMD_LABEL = {
 }
 
 
-def _uses_means(ma: MetaAnalysis) -> bool:
-    """Whether any study's SMD is computed here from group means."""
-    return ma.measure == "SMD" and any(
-        s.has_means and not s.has_effect and not s.has_interval for s in ma.studies
-    )
-
-
 def describe_model(ma: MetaAnalysis) -> str:
     """The model and every method choice behind it, in one line."""
     if ma.pooling == "Peto":
@@ -115,8 +118,10 @@ def describe_model(ma: MetaAnalysis) -> str:
         detail = f"inverse variance, {CI_LABEL[ma.ci_method]}"
     else:
         detail = f"{TAU2_LABEL[ma.tau2_method]}, {CI_LABEL[ma.ci_method]}"
-    if _uses_means(ma):
+    if ma.uses_means:
         detail += f", {SMD_LABEL[ma.smd_method]}"
+    if ma.include_double_zero:
+        detail += ", double zeros pooled"
     return f"{MODEL_LABEL[ma.model]} ({detail})"
 
 #: Printed whenever an analysis declares simulated_removal. There is no flag
@@ -523,6 +528,220 @@ def cmd_fragility(args) -> int:
     return 0
 
 
+SHORT_TAU2 = {"DL": "DerSimonian-Laird", "REML": "REML", "ML": "ML", "PM": "Paule-Mandel"}
+SHORT_CI = {"wald": "Wald", "hksj": "Hartung-Knapp"}
+SHORT_SMD = {"revman5": "Hedges' g (RevMan 5)", "metafor": "Hedges' g (exact)", "cohen": "Cohen's d"}
+
+FINGERPRINT_VERDICT = {
+    FingerprintVerdict.ROBUST: (
+        "ROBUST",
+        "the verdict does not depend on which of these methods the review used",
+    ),
+    FingerprintVerdict.METHOD_SENSITIVE: (
+        "METHOD-SENSITIVE",
+        "the published numbers cannot tell these methods apart, and they "
+        "reach different verdicts; check the review's methods section and "
+        "declare the method it used",
+    ),
+    FingerprintVerdict.NOT_REPRODUCED: (
+        "NOT REPRODUCED",
+        "no method reproduces the published result; check the input against "
+        "the published forest plot",
+    ),
+    FingerprintVerdict.UNANCHORED: (
+        "UNANCHORED",
+        "nothing published to compare against; add reported_estimate and the "
+        "interval",
+    ),
+}
+
+FINGERPRINT_COLOR = {
+    FingerprintVerdict.ROBUST: COLOR[Severity.NO_RETRACTIONS],
+    FingerprintVerdict.METHOD_SENSITIVE: COLOR[Severity.SIGNIFICANCE],
+    FingerprintVerdict.NOT_REPRODUCED: COLOR[Severity.UNVERIFIED],
+    FingerprintVerdict.UNANCHORED: COLOR[Severity.UNVERIFIED],
+}
+
+
+def short_method(method: Method, ma: MetaAnalysis) -> str:
+    """A method in a few words, for the fingerprint table."""
+    if method.pooling == "Peto":
+        parts = ["fixed", "Peto"]
+    elif method.pooling == "MH":
+        parts = [method.model, "Mantel-Haenszel"]
+        if method.model == "random":
+            parts.append(SHORT_TAU2[method.tau2_method])
+    elif method.model == "fixed":
+        parts = ["fixed", "inverse variance"]
+        if method.ci_method != "wald":
+            parts.append(SHORT_CI[method.ci_method])
+    else:
+        parts = ["random", SHORT_TAU2[method.tau2_method], SHORT_CI[method.ci_method]]
+    if ma.uses_means:
+        parts.append(SHORT_SMD[method.smd_method])
+    if method.include_double_zero:
+        parts.append("double zeros pooled")
+    return " · ".join(parts)
+
+
+def _published(ma: MetaAnalysis) -> str:
+    if ma.reported_estimate is None:
+        return "nothing reported"
+    text = f"{ma.measure} {fmt_value(ma.reported_estimate)}"
+    if ma.reported_ci_low is not None and ma.reported_ci_high is not None:
+        text += f" ({fmt_value(ma.reported_ci_low)}–{fmt_value(ma.reported_ci_high)})"
+    return text
+
+
+def render_fingerprint(result: Fingerprint, color: bool) -> list[str]:
+    ma = result.meta_analysis
+    out = []
+    if ma.simulated_removal:
+        out += [paint(SIMULATED_BANNER, COLOR[Severity.UNVERIFIED], color), ""]
+    out.append(f"Analysis:   {paint(ma.id, BOLD, color)}")
+    out.append(f"Published:  {_published(ma)}")
+    out.append("")
+
+    labels = [short_method(a.method, ma) for a in result.attempts]
+    width = max(len(label) for label in labels)
+    for attempt, label in zip(result.attempts, labels):
+        mark = "✓" if attempt.reproduced else "✗"
+        if attempt.error is not None:
+            numbers = "—"
+            verdict = paint(f"cannot compute: {attempt.error}", DIM, color)
+        else:
+            assert attempt.impact is not None and attempt.impact.original is not None
+            pooled = attempt.impact.original
+            numbers = (f"{fmt_value(pooled.estimate)} "
+                       f"({fmt_value(pooled.ci_low)}–{fmt_value(pooled.ci_high)})")
+            if attempt.reproduced:
+                severity = attempt.impact.severity
+                verdict = paint(LABEL[severity], COLOR[severity], color)
+            else:
+                verdict = paint("not reproduced", DIM, color)
+        line = f"  {mark}  {label:<{width}}  {numbers:<18}  {verdict}"
+        if attempt.method.declared:
+            line += paint("  · declared", DIM, color)
+        out.append(line.rstrip())
+    out.append("")
+
+    reproducing = result.reproducing
+    tried = len(result.attempts)
+    if result.verdict is FingerprintVerdict.ROBUST:
+        (severity,) = result.verdicts
+        n = len(reproducing)
+        if n == 1:
+            out.append(f"Reproduced by 1 of {tried} methods, which identifies the "
+                       f"method. Its verdict: {LABEL[severity]}.")
+        else:
+            out.append(f"Reproduced by {n} of {tried} methods, and all {n} reach the "
+                       f"same verdict: {LABEL[severity]}.")
+    elif result.verdict is FingerprintVerdict.METHOD_SENSITIVE:
+        split = ", ".join(f"{count} {LABEL[sev]}" for sev, count in
+                          sorted(result.verdicts.items(), key=lambda kv: -kv[0].rank))
+        out.append(f"Reproduced by {len(reproducing)} of {tried} methods, which "
+                   f"disagree: {split}.")
+    if reproducing and not result.declared.reproduced:
+        out.append("The method the file declares does not reproduce the published "
+                   "result; the ones marked ✓ do.")
+    name, meaning = FINGERPRINT_VERDICT[result.verdict]
+    lines = textwrap.wrap(f"Fingerprint: {name} — {meaning}.", width=78,
+                          subsequent_indent="  ", break_on_hyphens=False)
+    lines[0] = lines[0].replace(
+        name, paint(name, FINGERPRINT_COLOR[result.verdict], color), 1)
+    return out + lines
+
+
+def cmd_fingerprint(args) -> int:
+    try:
+        analyses = _load_all(args.path)
+        results = [fingerprint(ma, substantial_threshold=args.threshold)
+                   for ma in analyses]
+    except DataError as exc:
+        return _fail(exc)
+
+    if args.json:
+        _emit_fingerprint_json(results)
+    else:
+        color = _use_color(args)
+        print()
+        print(paint("ReMeta", BOLD, color)
+              + paint(f" {__version__} · method fingerprint", DIM, color))
+        print(RULE)
+        print()
+        for index, result in enumerate(results):
+            if index:
+                print(RULE)
+                print()
+            print("\n".join(render_fingerprint(result, color)))
+            print()
+        print(RULE)
+        counts: dict[FingerprintVerdict, int] = {}
+        for result in results:
+            counts[result.verdict] = counts.get(result.verdict, 0) + 1
+        noun = "analysis" if len(results) == 1 else "analyses"
+        tally = " · ".join(f"{n} {FINGERPRINT_VERDICT[v][0].lower()}"
+                           for v, n in counts.items())
+        print(f"{len(results)} {noun} fingerprinted · {tally}")
+        print()
+
+    verdicts = {r.verdict for r in results}
+    if verdicts & {FingerprintVerdict.NOT_REPRODUCED, FingerprintVerdict.UNANCHORED}:
+        return 3
+    return 1 if FingerprintVerdict.METHOD_SENSITIVE in verdicts else 0
+
+
+def _emit_fingerprint_json(results: list[Fingerprint]) -> None:
+    payload = {
+        "tool": "remeta",
+        "version": __version__,
+        "command": "fingerprint",
+        "results": [_fingerprint_dict(r) for r in results],
+    }
+    print(json.dumps(payload, indent=2))
+
+
+def _fingerprint_dict(result: Fingerprint) -> dict:
+    ma = result.meta_analysis
+    methods = []
+    for attempt in result.attempts:
+        m = attempt.method
+        pooled = attempt.impact.original if attempt.impact is not None else None
+        methods.append({
+            "model": m.model,
+            "pooling": m.pooling,
+            "tau2_method": m.tau2_method if m.model == "random" else None,
+            "ci_method": m.ci_method,
+            "smd_method": m.smd_method if ma.uses_means else None,
+            "include_double_zero": m.include_double_zero,
+            "label": describe_model(m.apply(ma)),
+            "declared": m.declared,
+            "reproduced": attempt.reproduced,
+            "gate": attempt.impact.gate.state.value if attempt.impact is not None else None,
+            "estimate": None if pooled is None else round(pooled.estimate, 6),
+            "ci_low": None if pooled is None else round(pooled.ci_low, 6),
+            "ci_high": None if pooled is None else round(pooled.ci_high, 6),
+            "severity": (attempt.impact.severity.value
+                         if attempt.reproduced and attempt.impact is not None else None),
+            "error": attempt.error,
+        })
+    return {
+        "meta_analysis": ma.id,
+        "measure": ma.measure,
+        "published": {
+            "estimate": ma.reported_estimate,
+            "ci_low": ma.reported_ci_low,
+            "ci_high": ma.reported_ci_high,
+        },
+        "simulated_removal": ma.simulated_removal,
+        "verdict": result.verdict.value,
+        "tried": len(result.attempts),
+        "reproduced_by": len(result.reproducing),
+        "verdicts": {sev.value: n for sev, n in result.verdicts.items()},
+        "methods": methods,
+    }
+
+
 def _fail(exc: DataError) -> int:
     print(f"{PROG}: error: {exc}", file=sys.stderr)
     return 2
@@ -549,8 +768,9 @@ examples:
   remeta check data/examples/*.json --json
   remeta check data/examples/example-significance-loss.json --loo
   remeta fragility data/bcg_colditz_1994.json
+  remeta fingerprint data/examples/example-significance-loss.json
 
-exit codes:
+exit codes (check):
   0  nothing needs human review
   1  at least one analysis needs human review
   2  usage or data error
@@ -559,6 +779,22 @@ exit codes:
 
 Input is a JSON file describing one meta-analysis, or a list of them. See the
 README for the schema and data/examples for working files.
+"""
+
+
+FINGERPRINT_EPILOG = """\
+verdicts:
+  ROBUST            every reproducing method reaches the same verdict
+  METHOD-SENSITIVE  reproducing methods disagree about the retraction
+  NOT REPRODUCED    no method reproduces the published result
+  UNANCHORED        nothing published to compare against
+
+exit codes:
+  0  every analysis is robust to the method
+  1  at least one analysis is method-sensitive
+  2  usage or data error
+  3  at least one analysis was not reproduced by any method, or had
+     nothing published to compare against
 """
 
 
@@ -624,6 +860,33 @@ def build_parser() -> argparse.ArgumentParser:
     )
     frag.add_argument("--no-color", action="store_true", help="disable coloured output")
     frag.set_defaults(func=cmd_fragility)
+
+    fp = sub.add_parser(
+        "fingerprint",
+        help="find which methods reproduce the published result",
+        description=(
+            "Run every method ReMeta implements that the data allow, keep the "
+            "ones that reproduce the published estimate and interval, and "
+            "report whether they agree on the retraction verdict."
+        ),
+        formatter_class=_HelpFormatter,
+        epilog=FINGERPRINT_EPILOG,
+    )
+    fp.add_argument(
+        "path", nargs="+", metavar="FILE",
+        help="JSON file(s) describing one or more meta-analyses",
+    )
+    fp.add_argument(
+        "--json", action="store_true",
+        help="print machine-readable JSON instead of a report",
+    )
+    fp.add_argument(
+        "--threshold", type=float, default=SUBSTANTIAL_THRESHOLD, metavar="PCT",
+        help="percent change in the estimate counted as substantial "
+             f"(default: {SUBSTANTIAL_THRESHOLD:g})",
+    )
+    fp.add_argument("--no-color", action="store_true", help="disable coloured output")
+    fp.set_defaults(func=cmd_fingerprint)
 
     return parser
 

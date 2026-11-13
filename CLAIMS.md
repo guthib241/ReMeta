@@ -130,6 +130,11 @@ and labelled as such in their own metadata.
 | 0.45998 | Gate difference on its upper bound | same |
 | 0.51 | An illustrative `yi` in the input-format example, not a result | not a claim; schema illustration |
 | 0.043 | An illustrative `vi` in the same example | not a claim; schema illustration |
+| 0.97 | Published upper bound declared by the method-sensitive example, and the value DerSimonian-Laird computes | `TestReadmeOutputBlocks::test_marked_blocks_match_live_output`; `TestVerdicts::test_method_sensitive_when_they_disagree` |
+| 0.82, 0.71 | Fixed-effect estimate and lower bound in the fingerprint example block | `TestReadmeOutputBlocks::test_marked_blocks_match_live_output` |
+| 0.57, 0.98 | REML bounds in that block (0.57 also the ML Hartung-Knapp and Paule-Mandel Hartung-Knapp lower bounds) | same |
+| 0.75, 0.59, 0.95, 0.99 | ML estimate and bounds in that block | same |
+| 0.76, 0.61, 1.01 | Paule-Mandel estimate and bounds in that block | same |
 | 0.62 | An illustrative printed `estimate` in the same example | not a claim; schema illustration, chosen centred in its interval on the log scale so the example raises no warning |
 | 0.41 | Its illustrative `ci_low` | same |
 | 0.94 | Its illustrative `ci_high` | same |
