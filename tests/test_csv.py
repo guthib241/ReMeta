@@ -166,14 +166,29 @@ class TestTemplate(unittest.TestCase):
         return write(out, suffix=suffix)
 
     def test_every_template_loads_and_runs(self):
-        for kind in ("counts", "interval", "means", "effect"):
-            for fmt in ((), ("--csv",)):
-                with self.subTest(kind=kind, format=fmt):
-                    path = self._saved("--input", kind, *fmt)
-                    ma = load(path)[0]
-                    self.assertGreaterEqual(len(ma.studies), 2)
-                    code, _, err = run_cli("check", str(path), "--no-color")
-                    self.assertIn(code, (0, 1), err)
+        """Every measure with every kind of input it can take, in both formats."""
+        from remeta.model import MEASURES
+        from remeta.template import INPUT_KINDS, make_template
+        valid = 0
+        for measure in sorted(MEASURES):
+            for kind in INPUT_KINDS:
+                try:
+                    make_template(measure, kind)
+                except DataError:
+                    continue
+                valid += 1
+                for fmt in ((), ("--csv",)):
+                    with self.subTest(measure=measure, kind=kind, format=fmt):
+                        path = self._saved("--measure", measure, "--input", kind, *fmt)
+                        ma = load(path)[0]
+                        self.assertEqual(ma.measure, measure)
+                        self.assertGreaterEqual(len(ma.studies), 2)
+                        code, out, err = run_cli("check", str(path), "--json")
+                        self.assertIn(code, (0, 1), err)
+                        result = json.loads(out)["results"][0]
+                        self.assertEqual(result["original"]["warnings"], {})
+        # counts: RR, OR, RD, IRR; interval and effect: all seven; means: MD, SMD.
+        self.assertEqual(valid, 4 + 7 + 7 + 2)
 
     def test_the_default_input_follows_the_measure(self):
         for measure, field in (("RR", "events_treat"), ("SMD", "mean_treat"),

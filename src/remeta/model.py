@@ -10,8 +10,10 @@ librarian's laptop without a scientific Python stack.
 
 from __future__ import annotations
 
+import csv
 import json
 import math
+import re
 from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Any, Literal
@@ -547,23 +549,33 @@ def from_dict(record: dict[str, Any]) -> MetaAnalysis:
     return MetaAnalysis(studies=studies, **fields_given)
 
 
-def load(path: str | Path) -> list[MetaAnalysis]:
-    """Load meta-analyses from a JSON file (a single object or a list of them).
-
-    Raises DataError with a researcher-readable message if the file is
-    missing, is not valid JSON, or does not describe a usable analysis.
-    """
-    path = Path(path)
+def _read_text(path: Path, kind: str) -> str:
     try:
-        text = path.read_text(encoding="utf-8")
+        # utf-8-sig also accepts the byte-order mark Excel writes.
+        return path.read_text(encoding="utf-8-sig")
     except FileNotFoundError:
         raise DataError(f"no such file: {path}") from None
     except IsADirectoryError:
-        raise DataError(f"{path} is a directory, not a JSON file") from None
+        raise DataError(f"{path} is a directory, not a {kind} file") from None
     except UnicodeDecodeError:
-        raise DataError(f"{path} is not UTF-8 text; is it really a JSON file?") from None
+        raise DataError(f"{path} is not UTF-8 text; is it really a {kind} file?") from None
     except OSError as exc:
         raise DataError(f"could not read {path}: {exc.strerror or exc}") from None
+
+
+def load(path: str | Path) -> list[MetaAnalysis]:
+    """Load meta-analyses from a JSON file, or one analysis from a CSV/TSV file.
+
+    A JSON file holds a single analysis object or a list of them. A file
+    ending in .csv or .tsv holds one analysis in the spreadsheet layout
+    described in load_csv. Raises DataError with a researcher-readable
+    message if the file is missing, malformed, or does not describe a usable
+    analysis.
+    """
+    path = Path(path)
+    if path.suffix.lower() in (".csv", ".tsv"):
+        return [load_csv(path)]
+    text = _read_text(path, "JSON")
 
     try:
         raw = json.loads(text)
@@ -576,3 +588,166 @@ def load(path: str | Path) -> list[MetaAnalysis]:
     if not records:
         raise DataError(f"{path} contains an empty list; expected at least one meta-analysis")
     return [from_dict(record) for record in records]
+
+
+# --------------------------------------------------------------------------
+# CSV / TSV
+# --------------------------------------------------------------------------
+
+#: Study columns read as text; every other study column is a number, except
+#: the true/false ones.
+_TEXT_STUDY_FIELDS = {"id", "doi", "retraction_reason", "notes"}
+_BOOL_STUDY_FIELDS = {"retracted"}
+_TEXT_SETTINGS = {
+    "id", "measure", "model", "pooling", "tau2_method", "ci_method",
+    "smd_method", "title", "outcome", "source_doi",
+}
+_BOOL_SETTINGS = {"include_double_zero", "simulated_removal", "is_primary_outcome"}
+_NUMBER_SETTINGS = {"reported_estimate", "reported_ci_low", "reported_ci_high"}
+_SETTINGS = _TEXT_SETTINGS | _BOOL_SETTINGS | _NUMBER_SETTINGS
+
+_TRUE = {"true", "yes", "y", "1"}
+_FALSE = {"false", "no", "n", "0"}
+
+_SETTING_LINE = re.compile(r"^#\s*([A-Za-z_][A-Za-z0-9_]*)\s*:\s*(.*?)\s*$")
+
+
+def _boolean(text: str, where: str) -> bool:
+    lowered = text.strip().lower()
+    if lowered in _TRUE:
+        return True
+    if lowered in _FALSE:
+        return False
+    raise DataError(f"{where}: expected true or false, got {text!r}")
+
+
+def _cell_number(text: str, where: str) -> int | float:
+    cleaned = text.strip()
+    try:
+        return int(cleaned)
+    except ValueError:
+        pass
+    try:
+        return float(cleaned)
+    except ValueError:
+        pass
+    hint = ""
+    if re.fullmatch(r"-?\d+,\d+", cleaned):
+        hint = (". ReMeta reads numbers with a decimal point; if your "
+                "spreadsheet writes decimal commas, export it with points")
+    raise DataError(f"{where}: expected a number, got {text!r}{hint}")
+
+
+def _delimiter(header: str, path: Path) -> str:
+    if path.suffix.lower() == ".tsv":
+        return "\t"
+    counts = {d: header.count(d) for d in (",", ";", "\t")}
+    best = max(counts, key=lambda d: counts[d])
+    return best if counts[best] else ","
+
+
+def load_csv(path: str | Path) -> MetaAnalysis:
+    """Load one meta-analysis from a spreadsheet-style CSV or TSV file.
+
+    The layout:
+
+        ## Free-text comment lines start with two hashes.
+        # id: my-review-outcome-1
+        # measure: RR
+        # reported_estimate: 0.74
+        id,events_treat,total_treat,events_control,total_control,retracted
+        Smith 2011,4,123,11,139,false
+        Jones 2014,6,306,29,303,true
+
+    Lines of the form "# key: value" set analysis fields, and an unknown key
+    is an error, as in JSON; any other line starting with "#" is a comment.
+    The first other line is the header, naming study fields; each line after
+    it is one study. An empty cell leaves that field out, so different rows
+    can supply different kinds of input. The delimiter is a tab for .tsv, and
+    otherwise whichever of comma, semicolon or tab the header uses.
+    """
+    path = Path(path)
+    text = _read_text(path, "CSV")
+    record: dict[str, Any] = {}
+    data_lines: list[tuple[int, str]] = []
+    for number, line in enumerate(text.splitlines(), start=1):
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if stripped.startswith("##"):
+            continue
+        if stripped.startswith("#"):
+            match = _SETTING_LINE.match(stripped)
+            if match is None:
+                continue
+            key, value = match.groups()
+            where = f"{path.name}, line {number}"
+            if key not in _SETTINGS:
+                raise DataError(
+                    f"{where}: unrecognised setting {key!r}. Settings are "
+                    f"{', '.join(sorted(_SETTINGS))}. Start a free-text comment "
+                    f"line with '##' instead."
+                )
+            if value == "":
+                continue
+            if key in _BOOL_SETTINGS:
+                record[key] = _boolean(value, f"{where}, setting {key!r}")
+            elif key in _NUMBER_SETTINGS:
+                record[key] = float(_cell_number(value, f"{where}, setting {key!r}"))
+            else:
+                record[key] = value
+            continue
+        data_lines.append((number, line))
+
+    if not data_lines:
+        raise DataError(
+            f"{path.name}: no header row and no studies; after the settings, "
+            f"add a header row of study fields and one row per study"
+        )
+    header_number, header_line = data_lines[0]
+    delimiter = _delimiter(header_line, path)
+    header = [h.strip() for h in next(csv.reader([header_line], delimiter=delimiter))]
+    unknown = [h for h in header if h not in _STUDY_FIELDS]
+    if unknown:
+        raise DataError(
+            f"{path.name}, line {header_number}: unrecognised column(s) "
+            f"{', '.join(repr(h) for h in unknown)}. Allowed columns are "
+            f"{', '.join(sorted(_STUDY_FIELDS))}."
+        )
+    duplicated = sorted({h for h in header if header.count(h) > 1})
+    if duplicated:
+        raise DataError(
+            f"{path.name}, line {header_number}: column(s) "
+            f"{', '.join(repr(h) for h in duplicated)} appear more than once"
+        )
+    if "id" not in header:
+        raise DataError(f"{path.name}, line {header_number}: the header needs an 'id' column")
+
+    studies: list[dict[str, Any]] = []
+    for number, line in data_lines[1:]:
+        cells = next(csv.reader([line], delimiter=delimiter))
+        where = f"{path.name}, line {number}"
+        if len(cells) != len(header):
+            raise DataError(
+                f"{where}: {len(cells)} cells for {len(header)} columns; check "
+                f"for a stray or missing delimiter"
+            )
+        study: dict[str, Any] = {}
+        for column, cell in zip(header, cells):
+            if cell.strip() == "":
+                continue
+            at = f"{where}, column {column!r}"
+            if column in _TEXT_STUDY_FIELDS:
+                study[column] = cell.strip()
+            elif column in _BOOL_STUDY_FIELDS:
+                study[column] = _boolean(cell, at)
+            else:
+                study[column] = _cell_number(cell, at)
+        if "id" not in study:
+            raise DataError(f"{where}: every study needs an id")
+        studies.append(study)
+
+    if not studies:
+        raise DataError(f"{path.name}: the header has no study rows under it")
+    record["studies"] = studies
+    return from_dict(record)

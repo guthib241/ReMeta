@@ -117,6 +117,9 @@ python -m pip install -e .
 
 remeta --help
 remeta check data/examples/example-significance-loss.json
+
+# Then start your own analysis from a template:
+remeta template --csv --output my-review.csv
 ```
 
 On Windows, activate the virtual environment with:
@@ -128,9 +131,9 @@ On Windows, activate the virtual environment with:
 ## Installation
 
 ReMeta needs **Python 3.10 or newer** and nothing else. It has no
-dependencies: the chi-square tail and normal quantiles are implemented
-directly, so it runs on a locked-down laptop and in CI without a scientific
-Python stack.
+dependencies: the normal, chi-square and Student-t distributions are
+implemented directly, so it runs on a locked-down laptop and in CI without a
+scientific Python stack.
 
 Install from a clone, as above, or straight from GitHub:
 
@@ -153,7 +156,7 @@ PYTHONPATH=src python3 -m remeta check data/examples/example-significance-loss.j
 
 ## Your first analysis
 
-The repository ships four input files you can run immediately.
+The repository ships five input files you can run immediately.
 
 ```bash
 remeta check data/examples/example-significance-loss.json
@@ -180,7 +183,7 @@ In this example a significant risk ratio of 0.74 (p = 0.024) becomes 0.84
 and the estimate only moves 14.7%, but the result crosses the conventional
 significance boundary, so the review's claim no longer holds as stated.
 
-Two more:
+The others:
 
 ```bash
 # The pooled effect crosses the null: the review's direction was wrong.
@@ -189,13 +192,25 @@ remeta check data/examples/example-direction-reversal.json
 # The gate fires and ReMeta refuses to issue a verdict. Exits 3.
 remeta check data/examples/example-unverified.json
 
+# Two methods reproduce the published numbers and disagree. Exits 1.
+remeta fingerprint data/examples/example-method-sensitive.json
+
 # A real published meta-analysis with no retractions, used to validate the maths.
 remeta check data/bcg_colditz_1994.json
 ```
 
 The example files under `data/examples/` are **synthetic**, built to
-demonstrate each severity class. `data/bcg_colditz_1994.json` is real
-published trial data.
+demonstrate each outcome. `data/bcg_colditz_1994.json` is real published
+trial data.
+
+To start your own, print a template, fill in your studies, and check it:
+
+```bash
+remeta template --csv --output my-review.csv          # counts, for a risk ratio
+remeta template --measure SMD --csv --output my.csv   # group means
+remeta template --measure HR                          # JSON, from printed intervals
+remeta check my-review.csv
+```
 
 ## The reproduction gate
 
@@ -395,6 +410,40 @@ estimate sits off-centre by more than rounding to its printed digits can
 explain was probably mistyped, or comes from an exact or profile-likelihood
 interval, for which the variance is only approximate. ReMeta still pools it,
 and lists a warning in the report and the JSON for you to check.
+
+### Spreadsheets (CSV)
+
+A file ending in `.csv` (or `.tsv`) holds one analysis the way a spreadsheet
+does: settings on lines of the form `# key: value`, then a header row of the
+study fields above, then one row per study. `remeta template --csv` prints
+this one:
+
+<!-- output: template --csv -->
+```text
+## ReMeta input: one meta-analysis.
+## Lines '# key: value' are settings; lines starting '##' are comments.
+## Replace the example studies with yours, one per row, and mark each
+## retracted study true. Copy the pooled result the review printed into the
+## reported_ fields: ReMeta checks it reproduces that result before
+## comparing anything. See the README for every field.
+# id: my-review-outcome-1
+# measure: RR
+# model: random
+# reported_estimate:
+# reported_ci_low:
+# reported_ci_high:
+id,events_treat,total_treat,events_control,total_control,retracted,retraction_reason
+Study A 2011,12,100,20,100,false,
+Study B 2014,8,120,15,118,true,Data fabrication
+Study C 2018,30,250,41,245,false,
+```
+
+An empty cell leaves that field out, so rows can supply different kinds of
+input. `retracted` accepts `true`/`false`, `yes`/`no` or `1`/`0`. Lines
+starting with `##` are comments. As with JSON, an unknown column or setting
+is an error rather than something quietly ignored, and a cell that is not a
+number names its line and column. Numbers need a decimal point: a decimal
+comma is refused with a hint rather than guessed at.
 
 ## Supported measures and models
 
@@ -647,6 +696,18 @@ on the retraction verdict. See [Method fingerprint](#method-fingerprint).
 | `--json` | Print machine-readable JSON: every method tried, its numbers, gate state and verdict. |
 | `--threshold PCT` | Percent change counted as substantial (default 10). |
 | `--no-color` | Disable coloured output. |
+
+### `remeta template`
+
+Print a small, valid analysis to start from: three placeholder studies for a
+measure and kind of input, with the published-result fields left to fill in.
+
+| Option | Effect |
+| --- | --- |
+| `--measure MEASURE` | `RR` (default), `OR`, `RD`, `IRR`, `HR`, `MD` or `SMD`. |
+| `--input KIND` | `counts`, `interval`, `means` or `effect`. Defaults to what papers usually print for the measure. |
+| `--csv` | A spreadsheet-style CSV instead of JSON. |
+| `--output FILE` | Write to `FILE` instead of printing. An existing file is never overwritten. |
 
 Colour is also disabled automatically when output is not a terminal, or when
 the `NO_COLOR` environment variable is set.

@@ -6,6 +6,7 @@
     remeta fragility <file.json>        which study is each result leaning on
     remeta fingerprint <file.json>      which methods reproduce the published
                                         result, and does the verdict depend on it
+    remeta template [--csv]             print a starter input file
 
 Exit codes (check):
     0  nothing actionable
@@ -41,7 +42,8 @@ from .impact import (
     leave_one_out,
 )
 from .fingerprint import Fingerprint, FingerprintVerdict, Method, fingerprint
-from .model import DataError, MetaAnalysis, load
+from .model import MEASURES, DataError, MetaAnalysis, load
+from .template import INPUT_KINDS, make_template
 from .stats import PooledResult, pool_meta
 
 PROG = "remeta"
@@ -170,6 +172,17 @@ def fmt_value(x: float) -> str:
     return f"{x:.4f}"
 
 
+def fmt_range(low: float, high: float) -> str:
+    """An interval as a forest plot prints it: 0.56–0.96, or -0.62 to -0.12.
+
+    A dash between negative numbers reads as a minus sign, so a range with a
+    negative bound is written with "to".
+    """
+    if low < 0 or high < 0:
+        return f"{fmt_value(low)} to {fmt_value(high)}"
+    return f"{fmt_value(low)}–{fmt_value(high)}"
+
+
 def fmt_p(p: float) -> str:
     if p < 0.001:
         return "<0.001"
@@ -184,11 +197,11 @@ def _pooled_block(title: str, result: PooledResult, measure: str, indent: str = 
     lines = [title]
     lines.append(f"{indent}{measure:<7} {fmt_value(result.estimate)}")
     lines.append(
-        f"{indent}{'95% CI':<7} {fmt_value(result.ci_low)}–{fmt_value(result.ci_high)}"
+        f"{indent}{'95% CI':<7} {fmt_range(result.ci_low, result.ci_high)}"
     )
     if result.pi_low is not None and result.pi_high is not None:
         lines.append(
-            f"{indent}{'95% PI':<7} {fmt_value(result.pi_low)}–{fmt_value(result.pi_high)}"
+            f"{indent}{'95% PI':<7} {fmt_range(result.pi_low, result.pi_high)}"
         )
     lines.append(f"{indent}{'p':<7} {fmt_p(result.p_value)}")
     lines.append(
@@ -589,7 +602,7 @@ def _published(ma: MetaAnalysis) -> str:
         return "nothing reported"
     text = f"{ma.measure} {fmt_value(ma.reported_estimate)}"
     if ma.reported_ci_low is not None and ma.reported_ci_high is not None:
-        text += f" ({fmt_value(ma.reported_ci_low)}–{fmt_value(ma.reported_ci_high)})"
+        text += f" ({fmt_range(ma.reported_ci_low, ma.reported_ci_high)})"
     return text
 
 
@@ -613,7 +626,7 @@ def render_fingerprint(result: Fingerprint, color: bool) -> list[str]:
             assert attempt.impact is not None and attempt.impact.original is not None
             pooled = attempt.impact.original
             numbers = (f"{fmt_value(pooled.estimate)} "
-                       f"({fmt_value(pooled.ci_low)}–{fmt_value(pooled.ci_high)})")
+                       f"({fmt_range(pooled.ci_low, pooled.ci_high)})")
             if attempt.reproduced:
                 severity = attempt.impact.severity
                 verdict = paint(LABEL[severity], COLOR[severity], color)
@@ -742,6 +755,26 @@ def _fingerprint_dict(result: Fingerprint) -> dict:
     }
 
 
+def cmd_template(args) -> int:
+    try:
+        text = make_template(args.measure, args.input, csv=args.csv)
+    except DataError as exc:
+        return _fail(exc)
+    if args.output is None:
+        sys.stdout.write(text)
+        return 0
+    target = args.output
+    if os.path.exists(target):
+        return _fail(DataError(f"{target} already exists; choose another name"))
+    try:
+        with open(target, "x", encoding="utf-8") as handle:
+            handle.write(text)
+    except OSError as exc:
+        return _fail(DataError(f"could not write {target}: {exc.strerror or exc}"))
+    print(f"wrote {target}", file=sys.stderr)
+    return 0
+
+
 def _fail(exc: DataError) -> int:
     print(f"{PROG}: error: {exc}", file=sys.stderr)
     return 2
@@ -769,6 +802,7 @@ examples:
   remeta check data/examples/example-significance-loss.json --loo
   remeta fragility data/bcg_colditz_1994.json
   remeta fingerprint data/examples/example-significance-loss.json
+  remeta template --csv --output my-review.csv
 
 exit codes (check):
   0  nothing needs human review
@@ -887,6 +921,32 @@ def build_parser() -> argparse.ArgumentParser:
     )
     fp.add_argument("--no-color", action="store_true", help="disable coloured output")
     fp.set_defaults(func=cmd_fingerprint)
+
+    tpl = sub.add_parser(
+        "template",
+        help="print a starter input file to fill in",
+        description=(
+            "Print a small, valid analysis to start from: three placeholder "
+            "studies for the chosen measure and kind of input, with the "
+            "published-result fields left for you to fill in."
+        ),
+        formatter_class=_HelpFormatter,
+    )
+    tpl.add_argument(
+        "--measure", default="RR", choices=sorted(MEASURES), metavar="MEASURE",
+        help=f"effect measure: {', '.join(sorted(MEASURES))} (default: RR)",
+    )
+    tpl.add_argument(
+        "--input", choices=INPUT_KINDS, metavar="KIND",
+        help="how studies are given: counts, interval, means or effect "
+             "(default: what papers usually print for the measure)",
+    )
+    tpl.add_argument("--csv", action="store_true", help="a spreadsheet-style CSV instead of JSON")
+    tpl.add_argument(
+        "--output", metavar="FILE",
+        help="write to FILE instead of printing; an existing file is never overwritten",
+    )
+    tpl.set_defaults(func=cmd_template)
 
     return parser
 

@@ -66,6 +66,13 @@ jobs:
           expect_exit 1 remeta fingerprint data/examples/example-method-sensitive.json --json
           expect_exit 3 remeta fingerprint data/examples/example-unverified.json
           expect_exit 1 remeta check data/examples/example-method-sensitive.json
+          # A template must load and run as printed, in both formats.
+          remeta template --csv --output "$RUNNER_TEMP/start.csv"
+          remeta template --measure SMD --output "$RUNNER_TEMP/start.json"
+          expect_exit 0 remeta check "$RUNNER_TEMP/start.csv"
+          # The SMD template's placeholder retraction changes significance.
+          expect_exit 1 remeta check "$RUNNER_TEMP/start.json"
+          expect_exit 2 remeta template --csv --output "$RUNNER_TEMP/start.csv"
 
   claims:
     name: every number traces to a source
