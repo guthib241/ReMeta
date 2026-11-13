@@ -573,6 +573,25 @@ criteria met on a `VITALITY criteria` line, and the JSON carries them as a
 The flags are null when no comparison is made: when the gate failed, or when
 a single study survives, because ReMeta does not pool one study.
 
+### HTML report
+
+Add `--html` to write the same results as one self-contained web page, with a
+forest plot per analysis:
+
+```bash
+remeta check data/examples/*.json --html report.html
+```
+
+![A ReMeta HTML report: the gate, the verdict, and a forest plot with the retracted study marked and the pooled estimate shown before and after removing it](docs/images/report-example.png)
+
+The file needs no network and no installation to open: styles and the small
+tooltip script are inline. Retracted studies are marked in words as well as in
+colour, every row can be reached from the keyboard, the page follows the
+reader's light or dark setting, and every number in a plot is repeated in a
+table beneath it. Ratio measures are drawn on a log axis centred on 1; an
+interval too wide for the axis is clipped and drawn with an arrow. The report
+must be an `.html` file and is never written over one of the inputs.
+
 Exit codes make ReMeta usable in a pipeline:
 
 | Code | Meaning |
@@ -670,6 +689,7 @@ most-severe first.
 | --- | --- |
 | `--json` | Print machine-readable JSON instead of a report. |
 | `--loo` | Also show a leave-one-out influence table. |
+| `--html FILE` | Also write a self-contained HTML report with forest plots. See [HTML report](#html-report). |
 | `--threshold PCT` | Percent change counted as substantial (default 10). |
 | `--no-color` | Disable coloured output. |
 

@@ -73,6 +73,12 @@ jobs:
           # The SMD template's placeholder retraction changes significance.
           expect_exit 1 remeta check "$RUNNER_TEMP/start.json"
           expect_exit 2 remeta template --csv --output "$RUNNER_TEMP/start.csv"
+          # The HTML report: written, non-empty, a complete document, and the
+          # exit code still that of the batch (3: one example is unverified).
+          expect_exit 3 remeta check data/examples/*.json data/bcg_colditz_1994.json --html "$RUNNER_TEMP/report.html"
+          test -s "$RUNNER_TEMP/report.html"
+          head -c 15 "$RUNNER_TEMP/report.html" | grep -q "<!doctype html>"
+          expect_exit 2 remeta check data/bcg_colditz_1994.json --html "$RUNNER_TEMP/report.txt"
 
   claims:
     name: every number traces to a source

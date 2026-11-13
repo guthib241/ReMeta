@@ -80,6 +80,13 @@ class TestForestPlot(unittest.TestCase):
                      "Pooled, without retracted studies"):
             self.assertIn(text, page)
 
+    def test_the_legend_names_only_marks_that_appear(self):
+        page = report_for(BCG)
+        legend = page[page.index('<ul class="legend">'):page.index("</ul>", page.index('<ul class="legend">'))]
+        self.assertIn("Retained study", legend)
+        self.assertNotIn("Retracted study", legend)
+        self.assertNotIn("without retracted studies", legend)
+
     def test_rows_are_keyboard_focusable_for_the_tooltip(self):
         page = report_for(SIG_LOSS)
         self.assertEqual(len(re.findall(r'<g class="study-row[^"]*"[^>]*tabindex="0"', page)), 4)
@@ -90,7 +97,7 @@ class TestForestPlot(unittest.TestCase):
                    Study(id="big-b", events_treat=45, total_treat=420, events_control=58, total_control=410)]
         ma = MetaAnalysis(id="clip", measure="OR", studies=studies)
         page = render_html([(ma, analyse(ma))])
-        self.assertIn('class="clip-arrow"', page)
+        self.assertIn('class="clip-arrow', page)
 
 
 class TestAxis(unittest.TestCase):
@@ -105,6 +112,11 @@ class TestAxis(unittest.TestCase):
         scale = AxisScale.for_values([-1.2, 0.4], log=False, width=400)
         self.assertAlmostEqual(scale.x(0.0) - scale.x(-1.0), scale.x(1.0) - scale.x(0.0), places=9)
         self.assertIn(0.0, scale.ticks)
+
+    def test_a_moderate_log_axis_gets_five_ticks(self):
+        """Up to about 2.4 either side of 1: 0.5, 0.8, 1, 1.25, 2."""
+        scale = AxisScale.for_values([0.45, 2.2], log=True, width=400)
+        self.assertEqual([round(t, 3) for t in scale.ticks], [0.5, 0.8, 1.0, 1.25, 2.0])
 
     def test_ticks_lie_inside_the_axis(self):
         for values, log in (([0.03, 40.0], True), ([0.8, 1.3], True), ([-250, 12], False),

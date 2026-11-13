@@ -3,6 +3,7 @@
     remeta check <file.json>            recompute without retracted studies
     remeta check <file.json> --json     machine-readable output
     remeta check <file.json> --loo      leave-one-out influence table
+    remeta check <file.json> --html r.html   also write an HTML report
     remeta fragility <file.json>        which study is each result leaning on
     remeta fingerprint <file.json>      which methods reproduce the published
                                         result, and does the verdict depend on it
@@ -42,6 +43,20 @@ from .impact import (
     leave_one_out,
 )
 from .fingerprint import Fingerprint, FingerprintVerdict, Method, fingerprint
+from .labels import (
+    ACTION,
+    CI_LABEL,
+    LABEL,
+    MODEL_LABEL,
+    SIMULATED_BANNER,
+    SMD_LABEL,
+    TAU2_LABEL,
+    describe_model,
+    fmt_p,
+    fmt_pct,
+    fmt_range,
+    fmt_value,
+)
 from .model import MEASURES, DataError, MetaAnalysis, load
 from .template import INPUT_KINDS, make_template
 from .stats import PooledResult, pool_meta
@@ -70,71 +85,6 @@ RESET = "\033[0m"
 BOLD = "\033[1m"
 DIM = "\033[2m"
 
-LABEL = {
-    Severity.REVERSED: "DIRECTION REVERSED",
-    Severity.UNPOOLABLE: "CANNOT BE POOLED",
-    Severity.SIGNIFICANCE: "SIGNIFICANCE CHANGED",
-    Severity.SUBSTANTIAL: "SUBSTANTIAL SHIFT",
-    Severity.MINIMAL: "MINIMAL SHIFT",
-    Severity.NO_RETRACTIONS: "NO RETRACTIONS",
-    Severity.UNVERIFIED: "UNVERIFIED",
-}
-
-ACTION = {
-    Severity.REVERSED: "human review recommended",
-    Severity.UNPOOLABLE: "human review recommended",
-    Severity.SIGNIFICANCE: "human review recommended",
-    Severity.SUBSTANTIAL: "no review required, but the estimate moved",
-    Severity.MINIMAL: "no review required",
-    Severity.NO_RETRACTIONS: "no review required",
-    Severity.UNVERIFIED: "check the input against the published forest plot",
-}
-
-MODEL_LABEL = {"random": "random-effects", "fixed": "fixed-effect"}
-
-TAU2_LABEL = {
-    "DL": "DerSimonian-Laird",
-    "REML": "REML",
-    "ML": "maximum likelihood",
-    "PM": "Paule-Mandel",
-}
-
-CI_LABEL = {"wald": "Wald CI", "hksj": "Hartung-Knapp CI"}
-
-SMD_LABEL = {
-    "revman5": "Hedges' g, RevMan 5",
-    "metafor": "Hedges' g, exact correction",
-    "cohen": "Cohen's d",
-}
-
-
-def describe_model(ma: MetaAnalysis) -> str:
-    """The model and every method choice behind it, in one line."""
-    if ma.pooling == "Peto":
-        detail = f"Peto, {CI_LABEL[ma.ci_method]}"
-    elif ma.pooling == "MH" and ma.model == "fixed":
-        detail = f"Mantel-Haenszel, {CI_LABEL[ma.ci_method]}"
-    elif ma.pooling == "MH":
-        detail = f"Mantel-Haenszel, {TAU2_LABEL[ma.tau2_method]}, {CI_LABEL[ma.ci_method]}"
-    elif ma.model == "fixed":
-        detail = f"inverse variance, {CI_LABEL[ma.ci_method]}"
-    else:
-        detail = f"{TAU2_LABEL[ma.tau2_method]}, {CI_LABEL[ma.ci_method]}"
-    if ma.uses_means:
-        detail += f", {SMD_LABEL[ma.smd_method]}"
-    if ma.include_double_zero:
-        detail += ", double zeros pooled"
-    return f"{MODEL_LABEL[ma.model]} ({detail})"
-
-#: Printed whenever an analysis declares simulated_removal. There is no flag
-#: to suppress it and there must never be one: without it a reader sees real
-#: trials under "removed" and concludes they were retracted.
-SIMULATED_BANNER = (
-    "SIMULATED REMOVAL — the studies removed below are NOT retracted. "
-    "This is a hypothetical recalculation, not a retraction impact."
-)
-
-
 class _HelpFormatter(argparse.RawDescriptionHelpFormatter):
     """Keep the hand-written epilog verbatim, but widen the option column."""
 
@@ -160,37 +110,6 @@ class _HelpFormatter(argparse.RawDescriptionHelpFormatter):
 
 def paint(text: str, style: str, on: bool) -> str:
     return f"{style}{text}{RESET}" if on else text
-
-
-def fmt_value(x: float) -> str:
-    """Format an effect estimate the way a forest plot would print it."""
-    magnitude = abs(x)
-    if magnitude >= 0.1 or magnitude == 0:
-        return f"{x:.2f}"
-    if magnitude >= 0.01:
-        return f"{x:.3f}"
-    return f"{x:.4f}"
-
-
-def fmt_range(low: float, high: float) -> str:
-    """An interval as a forest plot prints it: 0.56–0.96, or -0.62 to -0.12.
-
-    A dash between negative numbers reads as a minus sign, so a range with a
-    negative bound is written with "to".
-    """
-    if low < 0 or high < 0:
-        return f"{fmt_value(low)} to {fmt_value(high)}"
-    return f"{fmt_value(low)}–{fmt_value(high)}"
-
-
-def fmt_p(p: float) -> str:
-    if p < 0.001:
-        return "<0.001"
-    return f"{p:.3f}"
-
-
-def fmt_pct(x: float) -> str:
-    return f"{x:+.1f}%"
 
 
 def _pooled_block(title: str, result: PooledResult, measure: str, indent: str = "  ") -> list[str]:
@@ -364,8 +283,30 @@ def _load_all(paths: list[str]) -> list[MetaAnalysis]:
     return analyses
 
 
+def _check_report_path(target: str, inputs: list[str]) -> None:
+    """Refuse a report path that is not .html, or that is one of the inputs."""
+    if not target.lower().endswith((".html", ".htm")):
+        raise DataError(f"the report must be an .html file, got {target}")
+    resolved = os.path.realpath(target)
+    if any(os.path.realpath(path) == resolved for path in inputs):
+        raise DataError(f"{target} is one of the input files; the report would overwrite it")
+
+
+def _write_report(target: str, results) -> None:
+    from .report import render_html
+
+    try:
+        with open(target, "w", encoding="utf-8") as handle:
+            handle.write(render_html(results))
+    except OSError as exc:
+        raise DataError(f"could not write {target}: {exc.strerror or exc}") from None
+    print(f"wrote {target}", file=sys.stderr)
+
+
 def cmd_check(args) -> int:
     try:
+        if args.html is not None:
+            _check_report_path(args.html, args.path)
         analyses = _load_all(args.path)
         results = [(ma, analyse(ma, substantial_threshold=args.threshold))
                    for ma in analyses]
@@ -382,6 +323,11 @@ def cmd_check(args) -> int:
         _emit_json(results)
     else:
         _emit_text(results, _use_color(args), args.loo)
+    if args.html is not None:
+        try:
+            _write_report(args.html, results)
+        except DataError as exc:
+            return _fail(exc)
 
     if any(imp.severity is Severity.UNVERIFIED for _, imp in results):
         # The strongest thing we can say about this batch is that part of it
@@ -800,6 +746,7 @@ examples:
   remeta check data/bcg_colditz_1994.json
   remeta check data/examples/*.json --json
   remeta check data/examples/example-significance-loss.json --loo
+  remeta check data/examples/*.json --html report.html
   remeta fragility data/bcg_colditz_1994.json
   remeta fingerprint data/examples/example-significance-loss.json
   remeta template --csv --output my-review.csv
@@ -871,6 +818,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--threshold", type=float, default=SUBSTANTIAL_THRESHOLD, metavar="PCT",
         help="percent change in the estimate counted as substantial "
              f"(default: {SUBSTANTIAL_THRESHOLD:g})",
+    )
+    check.add_argument(
+        "--html", metavar="FILE",
+        help="also write a self-contained HTML report with forest plots to FILE",
     )
     check.add_argument("--no-color", action="store_true", help="disable coloured output")
     check.set_defaults(func=cmd_check)
