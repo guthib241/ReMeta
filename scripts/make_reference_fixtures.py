@@ -299,22 +299,42 @@ MH_SETS = {
 }
 
 
+def _stratified(tables):
+    """statsmodels' Mantel-Haenszel odds ratio (RBG SE) and risk ratio."""
+    # statsmodels wants one 2x2 table per stratum: rows = arm
+    # (treatment, control), columns = (event, no event).
+    arr = np.array([[[a, b], [c, d]] for a, b, c, d in tables], dtype=float)
+    st = StratifiedTable(np.transpose(arr, (1, 2, 0)))
+    ci = st.oddsratio_pooled_confint(alpha=0.05)
+    return {
+        "or": {
+            "estimate": float(st.oddsratio_pooled),
+            "log_se": float(st.logodds_pooled_se),
+            "ci": [float(ci[0]), float(ci[1])],
+        },
+        "rr": {"estimate": float(st.riskratio_pooled)},
+    }
+
+
 def mh_fixtures():
+    """Mantel-Haenszel on raw counts, and with RevMan's zero-cell handling.
+
+    statsmodels pools the counts as given. RevMan and Stata's metan add 0.5
+    to every cell of a study with a zero cell before the Mantel-Haenszel
+    computation (as metafor's rma.mh source notes), so the second variant
+    feeds statsmodels those corrected tables. The correction is one line;
+    the pooling is statsmodels'.
+    """
     out = {}
     for name, tables in MH_SETS.items():
-        # statsmodels wants one 2x2 table per stratum: rows = arm
-        # (treatment, control), columns = (event, no event).
-        arr = np.array([[[a, b], [c, d]] for a, b, c, d in tables], dtype=float)
-        st = StratifiedTable(np.transpose(arr, (1, 2, 0)))
-        ci = st.oddsratio_pooled_confint(alpha=0.05)
+        corrected = [
+            tuple(x + 0.5 for x in t) if min(t) == 0 else tuple(float(x) for x in t)
+            for t in tables
+        ]
         out[name] = {
             "tables": [list(map(int, t)) for t in tables],
-            "or": {
-                "estimate": float(st.oddsratio_pooled),
-                "log_se": float(st.logodds_pooled_se),
-                "ci": [float(ci[0]), float(ci[1])],
-            },
-            "rr": {"estimate": float(st.riskratio_pooled)},
+            **_stratified(tables),
+            "zero_cell_corrected": _stratified(corrected),
         }
     return out
 
