@@ -210,7 +210,7 @@ records which one granted it.
 
 | Rule | Tolerance |
 | --- | --- |
-| `absolute` | 0.01 on each compared value, or 0.03 across all of them |
+| `absolute` | 0.01 on each compared value, or 0.03 across all of them. This is VITALITY Study I's published replication tolerance. |
 | `precision` | Half a unit in the last digit each value was printed to, so 0.49 allows 0.005 |
 
 A `FAILED` gate is the one case where ReMeta refuses to answer the question

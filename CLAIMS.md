@@ -46,13 +46,15 @@ they are recorded here anyway because they are load-bearing.
 | 0.03 | Gate absolute tolerance, summed across the estimate and both bounds | same test |
 | 0.005 | Gate precision tolerance for a value printed as 0.49, being half a unit in the last digit | `TestGateTolerance::test_precision_tolerance_is_half_a_unit_in_the_last_digit` |
 
-**The 0.01 and 0.03 thresholds are attributed in this project's specification
-to VITALITY Study I's replication tolerance. We were not able to verify that
-attribution against the paper**, because its full text is not reachable from
-this build environment. The numbers are therefore presented in the README as
-ReMeta's own gate tolerance, with no claim about their provenance, and the
-attribution should be confirmed against the paper's methods section before
-any such claim is made. See section 5.
+**The 0.01 and 0.03 thresholds are VITALITY Study I's replication tolerance,
+verified against the paper.** Xu et al., *BMJ* 2025;389:e082068, Methods,
+section "Replication", which reads: "We set a strict tolerable absolute
+difference as 0.01; we treated differences in the effect, the low boundary,
+and the upper boundary not exceeding 0.01 (or not exceeding 0.03 together) as
+fully replicated." Retrieved from the PubMed Central full text (PMC12015725).
+An earlier version of this file recorded the attribution as unverified,
+because the full text was not reachable at the time; section 5 keeps that
+history.
 
 ## 3. Reference validation: the BCG dataset
 
@@ -140,6 +142,9 @@ Recorded so the corrections are auditable rather than silent.
 - **"Lost statistical significance" for VITALITY's 16.0%.** Corrected to
   "changed", which is what the paper measured: significance changing in
   either direction.
+- **The gate tolerance recorded as unverified.** Corrected once it could be
+  checked. The thresholds were right and the attribution to VITALITY Study I
+  is now confirmed against the paper's Methods section, quoted in section 2.
 - **A headline demo showing the real BCG dataset with seven trials removed
   and labelled SIGNIFICANCE CHANGED.** Removed. None of those tuberculosis
   trials is retracted, and no command in the repository produces that output.

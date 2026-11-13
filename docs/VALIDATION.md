@@ -93,14 +93,24 @@ direction: the gate must fire and refuse a verdict.
 
 ### Provenance of the tolerance thresholds
 
-The 0.01 and 0.03 thresholds are attributed, in this project's own
-specification, to the replication tolerance used by VITALITY Study I.
-**We have not verified that attribution against the paper.** Its full text is
-not reachable from the environment this work was done in, and no accessible
-secondary source states the tolerance. The numbers are therefore presented as
-ReMeta's own gate tolerance, with no provenance claim attached, and
-[CLAIMS.md](../CLAIMS.md) records the gap. Confirm it against the paper's
-methods section before asserting otherwise.
+The absolute rule is the replication tolerance used by VITALITY Study I, the
+largest replication of meta-analyses containing retracted trials to date
+(Xu et al., *BMJ* 2025;389:e082068). Its Methods section, under
+"Replication", states:
+
+> We set a strict tolerable absolute difference as 0.01; we treated
+> differences in the effect, the low boundary, and the upper boundary not
+> exceeding 0.01 (or not exceeding 0.03 together) as fully replicated.
+
+Under that rule VITALITY reproduced 3,902 of 4,095 eligible meta-analyses. It
+attributes the remainder mostly to "incomplete and inconsistent reporting of
+the raw input data and the exact parameters of the meta-analytic model",
+which is the failure mode ReMeta's gate is built to surface rather than hide.
+
+Adopting the same rule is what makes ReMeta's gate comparable to a published
+replication effort. The precision rule is ReMeta's own addition, for values a
+review printed to a single decimal place or as whole numbers, where 0.01
+would be stricter than the paper's own rounding.
 
 ### Measures are only computed from inputs that can produce them
 
