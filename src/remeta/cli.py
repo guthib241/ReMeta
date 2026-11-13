@@ -105,7 +105,13 @@ def _uses_means(ma: MetaAnalysis) -> bool:
 
 def describe_model(ma: MetaAnalysis) -> str:
     """The model and every method choice behind it, in one line."""
-    if ma.model == "fixed":
+    if ma.pooling == "Peto":
+        detail = f"Peto, {CI_LABEL[ma.ci_method]}"
+    elif ma.pooling == "MH" and ma.model == "fixed":
+        detail = f"Mantel-Haenszel, {CI_LABEL[ma.ci_method]}"
+    elif ma.pooling == "MH":
+        detail = f"Mantel-Haenszel, {TAU2_LABEL[ma.tau2_method]}, {CI_LABEL[ma.ci_method]}"
+    elif ma.model == "fixed":
         detail = f"inverse variance, {CI_LABEL[ma.ci_method]}"
     else:
         detail = f"{TAU2_LABEL[ma.tau2_method]}, {CI_LABEL[ma.ci_method]}"
@@ -400,6 +406,7 @@ def _pooled_dict(result: PooledResult | None) -> dict | None:
         "q": round(result.q, 4),
         "q_df": result.q_df,
         "model": result.model,
+        "pooling": result.pooling,
         "tau2_method": result.tau2_method,
         "ci_method": result.ci_method,
         "t_df": result.df,

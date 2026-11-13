@@ -36,6 +36,8 @@ from .model import (
     DIFFERENCE_MEASURES,
     MEAN_MEASURES,
     MEASURES,
+    MH_MEASURES,
+    POOLING_METHODS,
     RATE_MEASURES,
     RATIO_MEASURES,
     SMD_METHODS,
@@ -86,6 +88,8 @@ __all__ = [
     "TAU2_METHODS",
     "CI_METHODS",
     "SMD_METHODS",
+    "POOLING_METHODS",
+    "MH_MEASURES",
     # statistics
     "PooledResult",
     "effect_size",

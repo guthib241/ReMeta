@@ -62,6 +62,8 @@ them; the test suite reads the frozen numbers on every commit.
 | Prediction intervals | scipy t quantiles, Higgins, Thompson and Spiegelhalter 2009 | `TestPredictionInterval` |
 | SMD, RevMan convention | `statsmodels.stats.meta_analysis.effectsize_smd` | `TestMeansAndStandardDeviations` |
 | SMD, exact correction | `scipy.special.gammaln` | same |
+| Mantel-Haenszel OR (Robins-Breslow-Greenland SE) and RR | `statsmodels` `StratifiedTable`, on raw and zero-cell-corrected tables | `TestMantelHaenszelAgainstStatsmodels` |
+| Mantel-Haenszel OR, RR and RD, Peto OR, and their Q | Stata's `metan` on BCG, as metafor 5.2-1's own tests pin it to four decimals | `TestMantelHaenszelAgainstStata`, `TestPeto` |
 
 Six datasets are used, from strongly heterogeneous (BCG) to τ² = 0 exactly,
 with two and three studies included because that is where estimators break.
@@ -83,6 +85,24 @@ against the source documents rather than recalled:
 - **Printed intervals** become variances through their width, the standard
   approach for generic inverse-variance data (Cochrane Handbook, chapter 6,
   sections 6.3.1 and 6.3.2), on the log scale for ratio measures.
+
+ReMeta agrees with `metan` on every printed digit, including the risk
+difference's z of 11.56: RevMan and `metan` both use the Greenland-Robins
+(1985) variance, where metafor uses Sato, Greenland and Robins (1989) and
+reports 11.47. With one study, each Mantel-Haenszel variance reduces to the
+study's own (Woolf's for an odds ratio, Katz's for a risk ratio), and the
+tests assert that identity too.
+
+For zero cells, each study enters the Mantel-Haenszel sums with exactly the
+counts its own effect is computed from: 0.5 added to every cell of a
+zero-cell study for an odds or risk ratio, counts as given for a risk
+difference and for Peto. metafor's `rma.mh` source records that RevMan and
+`metan` add 0.5 to zero-cell studies; metafor's own default does not, which
+is a real difference between programs on sparse data, and one the gate will
+show. Whether RevMan also corrects a zero-cell study inside the
+Mantel-Haenszel risk difference is not stated in its documentation; ReMeta
+uses the counts as given there, and if a review differs, the gate will say
+so rather than ReMeta guessing.
 
 Known, deliberate differences from those references:
 
@@ -242,10 +262,12 @@ recalculating by hand would.
 
 ### Broader estimator coverage
 
-REML, ML, Paule-Mandel and Hartung-Knapp-Sidik-Jonkman are implemented as
-declared options and validated (above). Mantel-Haenszel and Peto pooling are
-not yet implemented. Reviews that used them will fail the reproduction gate
-rather than be silently compared under a different method.
+REML, ML, Paule-Mandel, Hartung-Knapp-Sidik-Jonkman, Mantel-Haenszel and
+Peto are implemented as declared options and validated (above). Not
+implemented: Bayesian models, generalised linear mixed models, exact and
+other rare-event methods, and metafor's raw-count Mantel-Haenszel default.
+Reviews that used them will fail the reproduction gate rather than be
+silently compared under a different method.
 
 ### Extraction
 

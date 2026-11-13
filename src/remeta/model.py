@@ -50,6 +50,15 @@ SMD_METHODS = ("revman5", "metafor", "cohen")
 #: Measures that group means, standard deviations and sizes can produce.
 MEAN_MEASURES = {"MD", "SMD"}
 
+#: How studies are combined: inverse variance (the default), Mantel-Haenszel,
+#: or Peto's method, as RevMan names its "statistical method".
+POOLING_METHODS = ("IV", "MH", "Peto")
+
+#: Measures Mantel-Haenszel pooling can produce from 2x2 tables.
+MH_MEASURES = {"OR", "RR", "RD"}
+
+POOLING_LABEL = {"IV": "inverse-variance", "MH": "Mantel-Haenszel", "Peto": "Peto"}
+
 Measure = Literal["RR", "OR", "HR", "IRR", "MD", "SMD", "RD"]
 
 TABLE_FIELDS = ("events_treat", "total_treat", "events_control", "total_control")
@@ -76,6 +85,47 @@ class DoubleZeroError(DataError):
     drops the study and records the exclusion rather than letting it enter
     the analysis with a continuity-corrected weight it has not earned.
     """
+
+
+def check_pooling(pooling: str, measure: str, model: str, tau2_method: str, ci_method: str) -> None:
+    """Refuse a pooling method combined with choices it does not support.
+
+    Mantel-Haenszel and Peto are implemented as RevMan documents them, and
+    RevMan documents no other combinations. Inventing one would produce a
+    number no review ever reported.
+    """
+    if pooling not in POOLING_METHODS:
+        raise DataError(
+            f"unknown pooling {pooling!r}; use IV (inverse variance), MH "
+            f"(Mantel-Haenszel) or Peto"
+        )
+    if pooling == "IV":
+        return
+    if pooling == "MH":
+        if measure not in MH_MEASURES:
+            raise DataError(
+                f"Mantel-Haenszel pooling gives an OR, RR or RD from 2x2 tables, "
+                f"not a {measure}; use pooling 'IV'"
+            )
+        if ci_method != "wald":
+            raise DataError(
+                "the Mantel-Haenszel method uses a Wald interval, so ci_method "
+                "must be 'wald'"
+            )
+        if model == "random" and tau2_method != "DL":
+            raise DataError(
+                "RevMan's Mantel-Haenszel random-effects method is "
+                "DerSimonian-Laird, so tau2_method must be 'DL'"
+            )
+        return
+    if measure != "OR":
+        raise DataError(f"Peto's method gives an odds ratio, not a {measure}")
+    if model != "fixed":
+        raise DataError(
+            "Peto's method is a fixed-effect method, so set model to 'fixed'"
+        )
+    if ci_method != "wald":
+        raise DataError("Peto's method uses a Wald interval, so ci_method must be 'wald'")
 
 
 def _number(value: Any, what: str, *, integral: bool = False) -> float:
@@ -341,6 +391,7 @@ class MetaAnalysis:
     tau2_method: str = "DL"
     ci_method: str = "wald"
     smd_method: str = "revman5"
+    pooling: str = "IV"
     title: str = ""
     source_doi: str = ""
     outcome: str = ""
@@ -385,10 +436,23 @@ class MetaAnalysis:
                 f"{where}: unknown smd_method {self.smd_method!r}. "
                 f"Use one of {', '.join(SMD_METHODS)}."
             )
+        try:
+            check_pooling(self.pooling, self.measure, self.model,
+                          self.tau2_method, self.ci_method)
+        except DataError as exc:
+            raise DataError(f"{where}: {exc}") from None
         if len(self.studies) < 2:
             raise DataError(
                 f"{where}: pooling needs at least 2 studies, got {len(self.studies)}"
             )
+        if self.pooling != "IV":
+            for study in self.studies:
+                if not study.has_table:
+                    raise DataError(
+                        f"{where}: {POOLING_LABEL[self.pooling]} pooling works on "
+                        f"2x2 tables, and study {study.id!r} has none. Give its "
+                        f"counts, or use pooling 'IV' (RevMan's inverse variance)."
+                    )
         seen: set[str] = set()
         for study in self.studies:
             if study.id in seen:

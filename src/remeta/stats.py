@@ -48,6 +48,7 @@ from .model import (
     DoubleZeroError,
     MetaAnalysis,
     Study,
+    check_pooling,
 )
 
 # Standard normal quantile for a 95% interval. RevMan uses the normal
@@ -128,7 +129,25 @@ def effect_size(
             f"study {study.id!r}: {measure} needs a 2x2 table "
             f"(events and totals for both arms); none was supplied"
         )
+    _, yi, vi = _table_effect(study, measure, correction, include_double_zero)
+    return yi, vi
 
+
+Cells = tuple[float, float, float, float]
+
+
+def _table_effect(
+    study: Study,
+    measure: str,
+    correction: float = 0.5,
+    include_double_zero: bool = False,
+) -> tuple[Cells, float, float]:
+    """(cells, yi, vi) from a 2x2 table, for RR, OR or RD.
+
+    `cells` are the counts (a, b, c, d) the effect was computed from, after
+    any continuity correction, so Mantel-Haenszel pooling can use exactly
+    the counts each study's own effect uses.
+    """
     a = float(study.events_treat)  # type: ignore[arg-type]
     n1 = float(study.total_treat)  # type: ignore[arg-type]
     c = float(study.events_control)  # type: ignore[arg-type]
@@ -162,7 +181,7 @@ def effect_size(
                 f"study {study.id!r}: risk difference has zero variance because "
                 f"both arms are all-events or no-events; it cannot be pooled"
             )
-        return yi, vi
+        return (a, b, c, d), yi, vi
 
     if (double_zero or all_events) and not include_double_zero:
         raise DoubleZeroError(
@@ -187,7 +206,7 @@ def effect_size(
 
     if vi <= 0:
         raise DataError(f"study {study.id!r}: non-positive variance ({vi})")
-    return yi, vi
+    return (a, b, c, d), yi, vi
 
 
 def _rate_effect(
@@ -394,6 +413,8 @@ class PooledResult:
     # estimate off-centre in its own interval. The study is still pooled.
     warnings: dict[str, str] = field(default_factory=dict)
     smd_method: str = "revman5"
+    # "IV" (inverse variance), "MH" (Mantel-Haenszel) or "Peto".
+    pooling: str = "IV"
 
     @property
     def significant(self) -> bool:
@@ -423,14 +444,15 @@ def pool(
     tau2_method: str = "DL",
     ci_method: str = "wald",
     smd_method: str = "revman5",
+    pooling: str = "IV",
 ) -> PooledResult:
     """Pool studies into a single estimate.
 
-    `model` is "random" or "fixed" (inverse variance). Under random effects,
-    `tau2_method` chooses the between-study variance estimator: "DL"
-    (DerSimonian-Laird, the default), "REML", "ML" or "PM" (Paule-Mandel).
-    tau-squared, Q and I-squared are reported for both models; under the fixed
-    model they describe the heterogeneity without being used for weighting.
+    `model` is "random" or "fixed". Under random effects, `tau2_method`
+    chooses the between-study variance estimator: "DL" (DerSimonian-Laird,
+    the default), "REML", "ML" or "PM" (Paule-Mandel). tau-squared, Q and
+    I-squared are reported for both models; under the fixed model they
+    describe the heterogeneity without being used for weighting.
 
     `ci_method` is "wald" (normal, the default) or "hksj"
     (Hartung-Knapp-Sidik-Jonkman: a rescaled standard error with t on k - 1
@@ -438,6 +460,10 @@ def pool(
 
     `smd_method` is the standardised mean difference convention for studies
     given as group means: "revman5" (the default), "metafor" or "cohen".
+
+    `pooling` is "IV" (inverse variance, the default), "MH" (Mantel-Haenszel,
+    for OR, RR and RD from 2x2 tables) or "Peto" (fixed-effect odds ratio),
+    computed as RevMan documents them; see stratified.py.
 
     Studies with no events in either arm, or with events in every participant
     of both arms, are dropped by default and listed in
@@ -464,6 +490,13 @@ def pool(
         raise DataError(
             f"unknown smd_method {smd_method!r}; use one of {', '.join(SMD_METHODS)}"
         )
+    check_pooling(pooling, measure, model, tau2_method, ci_method)
+
+    if pooling != "IV":
+        from .stratified import pool_stratified
+
+        return pool_stratified(studies, measure, model, confidence,
+                               include_double_zero, pooling)
 
     pairs: list[tuple[str, float, float]] = []
     excluded: dict[str, str] = {}
@@ -485,33 +518,95 @@ def pool(
             excluded[study.id] = str(exc).split(": ", 1)[-1]
 
     if not pairs:
-        reasons = "; ".join(f"{sid} ({why})" for sid, why in excluded.items())
-        raise DataError(
-            f"no studies left to pool after excluding {len(excluded)} that "
-            f"carry no information about the contrast: {reasons}"
-        )
+        raise_nothing_left(excluded)
 
-    ids = [p[0] for p in pairs]
-    y = [p[1] for p in pairs]
-    v = [p[2] for p in pairs]
+    return pool_effects(
+        [p[0] for p in pairs], [p[1] for p in pairs], [p[2] for p in pairs],
+        measure, model=model, confidence=confidence, tau2_method=tau2_method,
+        ci_method=ci_method, excluded=excluded, warnings=warnings,
+        smd_method=smd_method,
+    )
+
+
+def raise_nothing_left(excluded: dict[str, str]) -> None:
+    """Every study was excluded: say which and why."""
+    reasons = "; ".join(f"{sid} ({why})" for sid, why in excluded.items())
+    raise DataError(
+        f"no studies left to pool after excluding {len(excluded)} that "
+        f"carry no information about the contrast: {reasons}"
+    )
+
+
+def tau2_from_q(q: float, v: list[float]) -> float:
+    """DerSimonian-Laird's moment estimate from a given Q, truncated at zero.
+
+    Separate from estimators.tau2_dl because RevMan's Mantel-Haenszel random
+    effects use the Mantel-Haenszel Q, not the inverse-variance one.
+    """
+    df = len(v) - 1
+    w = [1.0 / vi for vi in v]
+    sum_w = sum(w)
+    c = sum_w - sum(wi * wi for wi in w) / sum_w
+    return max(0.0, (q - df) / c) if df > 0 and c > 0 else 0.0
+
+
+def wald_interval(theta: float, se: float, confidence: float) -> tuple[float, float, float]:
+    """(low, high, two-sided p) for a normal-theory interval on the analysis scale."""
+    crit = Z_95 if abs(confidence - 0.95) < 1e-12 else z_quantile(confidence)
+    p = 2 * _norm_sf(abs(theta / se)) if se > 0 else 1.0
+    return theta - crit * se, theta + crit * se, p
+
+
+def heterogeneity(q: float, df: int) -> tuple[float, float]:
+    """(I-squared in percent, p-value of Q) for Cochran's Q on df degrees of freedom.
+
+    I-squared as Higgins and Thompson define it, from Q, which is the formula
+    in RevMan's documentation (Deeks and Higgins 2022). metafor computes it
+    from tau-squared instead; the two agree under DerSimonian-Laird.
+    """
+    if df <= 0:
+        return 0.0, 1.0
+    i2 = max(0.0, (q - df) / q) * 100 if q > 0 else 0.0
+    return i2, _q_p_value(q, df)
+
+
+def pool_effects(
+    ids: list[str],
+    y: list[float],
+    v: list[float],
+    measure: str,
+    *,
+    model: str,
+    confidence: float,
+    tau2_method: str,
+    ci_method: str,
+    excluded: dict[str, str],
+    warnings: dict[str, str],
+    smd_method: str = "revman5",
+    q: float | None = None,
+    tau2: float | None = None,
+    pooling: str = "IV",
+) -> PooledResult:
+    """Inverse-variance pooling of effects already on the analysis scale.
+
+    `q` and `tau2` override the heterogeneity statistic and the between-study
+    variance. RevMan's Mantel-Haenszel random effects pass both, computed
+    from the Mantel-Haenszel Q; everything after that is this computation.
+    """
     k = len(y)
 
     # --- Fixed-effect pass. Needed regardless: Q is defined against it. ---
     w = [1.0 / vi for vi in v]
     sum_w = sum(w)
     theta_fe = sum(wi * yi for wi, yi in zip(w, y)) / sum_w
-
-    q = sum(wi * (yi - theta_fe) ** 2 for wi, yi in zip(w, y))
+    if q is None:
+        q = sum(wi * (yi - theta_fe) ** 2 for wi, yi in zip(w, y))
     df = k - 1
-    if df > 0:
+    i2, q_p = heterogeneity(q, df)
+    if df <= 0:
+        tau2 = 0.0
+    elif tau2 is None:
         tau2 = estimate_tau2(y, v, tau2_method)
-        # I-squared as Higgins and Thompson define it, from Q, which is the
-        # formula in RevMan's documentation (Deeks and Higgins 2022). metafor
-        # computes it from tau-squared instead; the two agree under DL.
-        i2 = max(0.0, (q - df) / q) * 100 if q > 0 else 0.0
-        q_p = _q_p_value(q, df)
-    else:
-        tau2, i2, q_p = 0.0, 0.0, 1.0
 
     # Random effects add tau-squared to every study's variance; fixed effects
     # weight by within-study variance alone.
@@ -524,8 +619,7 @@ def pool(
     t_df: int | None = None
     if ci_method == "wald":
         se = se_wald
-        crit = Z_95 if abs(confidence - 0.95) < 1e-12 else z_quantile(confidence)
-        p = 2 * _norm_sf(abs(theta / se)) if se > 0 else 1.0
+        lo_log, hi_log, p = wald_interval(theta, se, confidence)
     else:
         if k < 2:
             raise DataError(
@@ -540,10 +634,9 @@ def pool(
             p = 2 * t_sf(abs(theta / se), t_df)
         else:
             p = 1.0 if theta == 0 else 0.0
-    lo_log, hi_log = theta - crit * se, theta + crit * se
+        lo_log, hi_log = theta - crit * se, theta + crit * se
 
-    is_ratio = measure in RATIO_MEASURES
-    transform = math.exp if is_ratio else (lambda x: x)
+    transform = reporting_scale(measure)
 
     pi_low = pi_high = None
     if model == "random" and k >= 3:
@@ -576,7 +669,13 @@ def pool(
         pi_high=pi_high,
         warnings=warnings,
         smd_method=smd_method,
+        pooling=pooling,
     )
+
+
+def reporting_scale(measure: str):
+    """exp for ratio measures, which are pooled on the log scale; identity otherwise."""
+    return math.exp if measure in RATIO_MEASURES else (lambda x: x)
 
 
 def pool_meta(
@@ -593,4 +692,5 @@ def pool_meta(
         tau2_method=ma.tau2_method,
         ci_method=ma.ci_method,
         smd_method=ma.smd_method,
+        pooling=ma.pooling,
     )

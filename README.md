@@ -299,6 +299,7 @@ precomputed effect with its variance.
 | `measure` | yes | Effect measure (see below). |
 | `studies` | yes | At least two studies. |
 | `model` | no | `random` (default) or `fixed`. |
+| `pooling` | no | `IV` (default), `MH` Mantel-Haenszel or `Peto`, as the forest plot's heading says. See below. |
 | `tau2_method`, `ci_method` | no | The review's heterogeneity estimator and interval method. See below. |
 | `smd_method` | no | The standardised mean difference convention, for studies given as means. See below. |
 | `title`, `outcome` | no | Free text, shown in the report. |
@@ -376,7 +377,8 @@ Declare the model the review used, and ReMeta reproduces it:
 
 | Field | Options | Default |
 | --- | --- | --- |
-| `model` | `random`, `fixed` (inverse variance) | `random` |
+| `model` | `random`, `fixed` | `random` |
+| `pooling` | `IV` inverse variance, `MH` Mantel-Haenszel, `Peto` | `IV` |
 | `tau2_method` | `DL` DerSimonian-Laird, `REML`, `ML`, `PM` Paule-Mandel | `DL` |
 | `ci_method` | `wald`, `hksj` Hartung-Knapp-Sidik-Jonkman | `wald` |
 
@@ -384,6 +386,24 @@ The defaults are the conventional choices most published reviews used, and
 they never change silently. The alternatives exist because reviews used them:
 RevMan made REML its default for new random-effects analyses in 2024, and
 metafor has always defaulted to it.
+
+A Cochrane forest plot names its method in the heading, such as
+"M-H, Random, 95% CI". `pooling` reproduces the three RevMan offers for 2×2
+tables, using the formulas in Cochrane's *Statistical algorithms in Review
+Manager*:
+
+| Heading | Declare | Measures |
+| --- | --- | --- |
+| IV, Fixed / IV, Random | `"pooling": "IV"` with `model` | all |
+| M-H, Fixed | `"pooling": "MH", "model": "fixed"` | `OR`, `RR`, `RD` |
+| M-H, Random | `"pooling": "MH", "model": "random"` | `OR`, `RR`, `RD` |
+| Peto, Fixed | `"pooling": "Peto", "model": "fixed"` | `OR` |
+
+Mantel-Haenszel and Peto work on 2×2 tables, so every study needs its counts.
+RevMan's "M-H, Random" is DerSimonian-Laird with the heterogeneity statistic
+taken about the Mantel-Haenszel estimate, so it takes no other τ² estimator
+or interval method, and ReMeta refuses combinations RevMan does not document
+rather than invent one.
 
 Random-effects results also carry a 95% prediction interval, the range in
 which the effect of a new study would be expected to fall, using Higgins,
@@ -493,9 +513,9 @@ advance.
   Paule-Mandel and Hartung-Knapp are available when the analysis declares them;
   switching silently would change the answer for reasons unrelated to the retraction.
 - **Different methods give different numbers.** A review that used a method ReMeta
-  does not implement, such as Mantel-Haenszel or Peto pooling, may not reproduce.
-  That is what the reproduction gate is for, and a failed reproduction is a
-  verification problem, not a finding.
+  does not implement, such as a Bayesian or generalised linear mixed model, may not
+  reproduce. That is what the reproduction gate is for, and a failed reproduction is
+  a verification problem, not a finding.
 - **Few-study analyses need caution.** Normal-approximation intervals and
   DerSimonian-Laird τ² are both unreliable when only a handful of studies remain,
   which is exactly the situation a retraction creates.
