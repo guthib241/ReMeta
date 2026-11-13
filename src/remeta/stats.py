@@ -173,14 +173,18 @@ def _table_effect(
                 f"study {study.id!r}: {why}, so its risk difference has zero "
                 f"variance and cannot be given an inverse-variance weight"
             )
+        if (a == 0 or b == 0) and (c == 0 or d == 0):
+            # One arm with no events, the other with all: the variance below
+            # would be zero. RevMan adds 0.5 to every cell "where zeros cause
+            # problems with computation of effects or standard errors". A
+            # single zero cell leaves the variance positive and takes nothing.
+            a, b, c, d = a + correction, b + correction, c + correction, d + correction
+            n1, n2 = a + b, c + d
         p1, p2 = a / n1, c / n2
         yi = p1 - p2
         vi = p1 * (1 - p1) / n1 + p2 * (1 - p2) / n2
         if vi <= 0:
-            raise DataError(
-                f"study {study.id!r}: risk difference has zero variance because "
-                f"both arms are all-events or no-events; it cannot be pooled"
-            )
+            raise DataError(f"study {study.id!r}: non-positive variance ({vi})")
         return (a, b, c, d), yi, vi
 
     if (double_zero or all_events) and not include_double_zero:

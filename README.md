@@ -413,7 +413,10 @@ Cochran's Q, τ² and I² are reported for every model. I² is computed from Q,
 as RevMan reports it, whichever τ² estimator is used.
 
 Zero cells in a 2×2 table get RevMan's default 0.5 continuity correction,
-applied to all four cells and only when a cell is actually zero.
+added to all four cells of that study, when a zero would otherwise leave the
+effect or its variance incomputable: any zero cell for an odds or risk ratio,
+and for a risk difference only when one arm has no events and the other has
+nothing else.
 
 A study with **no events in either arm** is a different case: it carries no
 information about the contrast, and correcting it would hand it a real pooled
