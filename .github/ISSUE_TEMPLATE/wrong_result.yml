@@ -1,0 +1,47 @@
+name: Wrong result
+description: ReMeta disagrees with a published analysis, another program, or a hand calculation.
+title: "Wrong result: "
+labels: ["wrong result"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A disagreement with a published recalculation is the most useful report this project can get. Do not assume the paper is right, but do not assume ReMeta is either: the details below let anyone check.
+  - type: input
+    id: source
+    attributes:
+      label: Source
+      description: "The meta-analysis or reference you compared against: its DOI, and where in the paper the numbers are (table, figure, supplement)."
+      placeholder: "doi:10.xxxx/xxxxx, Figure 2"
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What the source reports
+      description: The published or independently computed numbers, as printed, with the software and method if known (for example RevMan, M-H, Random).
+    validations:
+      required: true
+  - type: textarea
+    id: input
+    attributes:
+      label: Your ReMeta input
+      description: The JSON or CSV file you ran. Paste it here, or attach it.
+      render: json
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: ReMeta's output
+      description: The output of `remeta check yourfile --json`. `remeta fingerprint yourfile` helps too, if the method is uncertain.
+      render: json
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: ReMeta version
+      description: The output of `remeta --version`.
+    validations:
+      required: true

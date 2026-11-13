@@ -1,0 +1,29 @@
+cff-version: 1.2.0
+message: >-
+  If you use ReMeta, please cite it as below, and cite the methodological work
+  it implements as well (see the References section of the README).
+title: "ReMeta: reassess meta-analysis results after study retractions"
+type: software
+authors:
+  - family-names: Achanti
+    given-names: Sri Vardhan
+version: 0.2.0
+date-released: "2026-11-13"
+license: MIT
+repository-code: "https://github.com/guthib241/ReMeta"
+url: "https://github.com/guthib241/ReMeta"
+abstract: >-
+  ReMeta reproduces a published meta-analysis from study-level data, refuses
+  any verdict it cannot anchor to the published result, removes the studies
+  marked as retracted, recalculates, and reports whether the review's
+  conclusion changed. It implements the estimators reviews used
+  (DerSimonian-Laird, REML, ML, Paule-Mandel, Hartung-Knapp, Mantel-Haenszel,
+  Peto), validated against independent implementations, and is standard-library
+  Python with no dependencies.
+keywords:
+  - meta-analysis
+  - retraction
+  - research integrity
+  - evidence synthesis
+  - systematic review
+  - reproducibility

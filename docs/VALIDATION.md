@@ -213,7 +213,11 @@ case such a study took 99.6% of the pooled weight.
 
 ### Software behaviour
 
-The test suite also covers effect-size calculation from counts (including
+The test suite also covers the method fingerprint, including a seeded round
+trip in which 150 synthetic analyses are published to two decimals under a
+random true method and the fingerprint recovers that method every time; CSV
+input; the HTML report, including escaping of untrusted text; and
+effect-size calculation from counts (including
 zero cells, the continuity correction and double zeros), from printed
 estimates with their intervals and from group means, input validation and
 error messages, all seven severity classes, leave-one-out influence, and the

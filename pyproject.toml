@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "remeta"
-version = "0.1.0"
+version = "0.2.0"
 description = "Reassess meta-analysis results after study retractions."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -34,8 +34,9 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Medical Science Apps.",
     "Typing :: Typed",
 ]
-# ReMeta is standard library only, by design. The chi-square tail and normal
-# quantiles are implemented directly so it runs anywhere Python does.
+# ReMeta is standard library only, by design. The normal, chi-square and
+# Student-t distributions are implemented directly so it runs anywhere Python
+# does.
 dependencies = []
 
 [project.urls]
@@ -49,3 +50,6 @@ remeta = "remeta.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+remeta = ["py.typed"]

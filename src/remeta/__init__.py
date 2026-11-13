@@ -14,7 +14,11 @@ Typical use::
         print(ma.id, impact.severity.value, impact.summary())
 """
 
-from .impact import (
+# Defined before the imports below, which read it.
+__version__ = "0.2.0"
+
+from .fingerprint import FingerprintVerdict, fingerprint  # noqa: E402
+from .impact import (  # noqa: E402
     GATE_ABSOLUTE_COMBINED,
     GATE_ABSOLUTE_PER_VALUE,
     GATE_RULES,
@@ -31,7 +35,7 @@ from .impact import (
     leave_one_out,
     precision_tolerance,
 )
-from .model import (
+from .model import (  # noqa: E402
     CI_METHODS,
     COUNT_MEASURES,
     DIFFERENCE_MEASURES,
@@ -51,9 +55,8 @@ from .model import (
     from_dict,
     load,
 )
-from .stats import PooledResult, effect_size, pool, pool_meta
-
-__version__ = "0.1.0"
+from .report import render_html  # noqa: E402
+from .stats import PooledResult, effect_size, pool, pool_meta  # noqa: E402
 
 __all__ = [
     "__version__",
@@ -63,6 +66,9 @@ __all__ = [
     "fragility",
     "leave_one_out",
     "precision_tolerance",
+    "fingerprint",
+    "FingerprintVerdict",
+    "render_html",
     "Impact",
     "Gate",
     "GateComparison",

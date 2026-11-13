@@ -1,0 +1,16 @@
+name: Feature or method request
+description: Suggest a feature, or a method a review used that ReMeta cannot reproduce.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What you need, and why
+      description: The problem you are trying to solve. For a missing method, name a published analysis that used it.
+    validations:
+      required: true
+  - type: textarea
+    id: reference
+    attributes:
+      label: Reference
+      description: For a statistical method, the paper or software documentation that defines it, and a published analysis with known results to validate it against. Every method in ReMeta is checked against an independent reference.

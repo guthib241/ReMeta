@@ -57,6 +57,19 @@ def tokens(text: str) -> list[str]:
     return TOKEN.findall(text)
 
 
+def accounted(token: str, claims: str) -> bool:
+    """Whether CLAIMS.md states `token` as a number in its own right.
+
+    A whole-number match, so 0.2 is not accounted for by an entry for 0.22,
+    nor 2.2 by 12.25. The token may be followed by a further dot-segment, as
+    in a version string (0.2 in 0.2.0).
+    """
+    pattern = rf"(?<![\d.]){re.escape(token)}(?![\d%])"
+    if token.endswith("%"):
+        pattern = rf"(?<![\d.]){re.escape(token)}"
+    return re.search(pattern, claims) is not None
+
+
 def check_attributions() -> list[str]:
     """Find any resurrected misattribution in tracked project text."""
     problems: list[str] = []
@@ -95,12 +108,12 @@ def main(argv: list[str]) -> int:
 
     if "--list" in argv:
         for token in sorted(found, key=lambda s: (len(s), s)):
-            mark = "ok " if token in claims else "MISSING"
+            mark = "ok " if accounted(token, claims) else "MISSING"
             print(f"{mark} {token}")
         return 0
 
     missing = sorted(
-        (token for token in found if token not in claims),
+        (token for token in found if not accounted(token, claims)),
         key=lambda s: (len(s), s),
     )
     if missing:

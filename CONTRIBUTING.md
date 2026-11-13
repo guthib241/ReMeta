@@ -69,7 +69,7 @@ engine is validated. The impact-classification validation set is what is
 missing, and it is the thing that decides whether this project is real. See
 [docs/VALIDATION.md](docs/VALIDATION.md) for the pass and fail criteria.
 
-One JSON file per meta-analysis, under `data/`, with `reported_estimate`
+One JSON or CSV file per meta-analysis, under `data/`, with `reported_estimate`
 filled in from the paper so the reproduction gate can check it. Include the
 source DOI in `source_doi`, and say in `metadata` where the numbers came from
 (table, figure, supplement) and whether they were read off a plot.
@@ -81,7 +81,7 @@ test asserting that it demonstrates the severity class its name claims.
 ## Reporting a wrong answer
 
 If ReMeta disagrees with a published recalculation, that is the most useful
-bug report available. Open an issue with:
+bug report available. Open a "Wrong result" issue with:
 
 - the meta-analysis and its source,
 - the published numbers,
@@ -92,9 +92,17 @@ Do not assume the paper is right — but do not assume we are either.
 
 ## Reporting a security issue
 
-ReMeta parses untrusted JSON and nothing else: it opens no network
-connections, executes no input, and writes no files. If you find something
-that contradicts that, please open an issue.
+Please report security issues privately, as [SECURITY.md](SECURITY.md)
+describes, not in a public issue.
+
+## Reference values
+
+Statistical tests compare ReMeta with frozen values from independent
+implementations in `tests/fixtures/reference_values.json`. To add or
+regenerate them, run `scripts/make_reference_fixtures.py` in a separate
+virtual environment with numpy, scipy and statsmodels, never the package's
+own, and commit the regenerated file with a note of what changed. Existing
+values should not move; if one does, find out why before committing.
 
 ## License
 

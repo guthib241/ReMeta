@@ -12,7 +12,7 @@ study-level data, removes the retracted study, recalculates the pooled
 estimate, and tells you whether the conclusion actually changed.
 
 ```text
-ReMeta 0.1.0
+ReMeta 0.2.0
 ──────────────────────────────────────────────────────────
 
 GATE: REPRODUCED — reproduces the published estimate and interval (absolute rule)
@@ -762,17 +762,19 @@ The public surface is small and importable straight from `remeta`:
 
 | Name | Purpose |
 | --- | --- |
-| `load`, `from_dict` | Read `MetaAnalysis` objects from JSON or dictionaries. |
+| `load`, `from_dict` | Read `MetaAnalysis` objects from JSON, CSV or TSV files, or from dictionaries. |
 | `Study`, `MetaAnalysis` | The data model. |
 | `pool`, `pool_meta` | Pool a set of studies into a `PooledResult`. |
 | `effect_size` | Effect and variance for one study, on the analysis scale. |
-| `analyse` | Recalculate without retracted studies; returns an `Impact`. |
+| `analyse` | Recalculate without retracted studies; returns an `Impact`, with `VitalityFlags` on `.vitality`. |
 | `Severity` | The severity classes, with `.rank` and `.actionable`. |
 | `GateState`, `Gate`, `GateComparison` | The gate result and its per-value comparisons. |
 | `check_gate` | The reproduction gate; returns a `Gate` with a `GateState`. |
+| `fingerprint`, `FingerprintVerdict` | Which methods reproduce the published result, and whether they agree. |
 | `leave_one_out`, `fragility` | Influence analysis. |
+| `render_html` | The HTML report for a list of `(MetaAnalysis, Impact)` pairs. |
 | `DataError` | Raised for every input problem, with a readable message. |
-| `DoubleZeroError` | A `DataError` subclass for a study with no events in either arm. |
+| `DoubleZeroError` | A `DataError` subclass for a study with no events in either arm, or with the event in everyone in both. |
 
 Invalid input raises `DataError` and nothing else, so a batch job can catch
 one exception type and keep going.
@@ -800,16 +802,26 @@ python -m build
 python -m unittest discover
 ```
 
-Add `-v` to see the test names. The suite covers the pooling engine against
-published reference values, effect-size calculation from counts including
-zero cells and double zeros, incidence rate ratios from person-time, input
-validation and error messages, every severity class, all four gate states
-including the rounding boundary, leave-one-out influence, and the command
-line interface including its exit codes.
+Add `-v` to see the test names. The suite checks the statistics against
+independent implementations: published BCG values, scipy for the
+distributions, statsmodels and direct likelihood maximisation for every τ²
+estimator and interval, statsmodels for Mantel-Haenszel and the SMD, and
+Stata's `metan` for Mantel-Haenszel and Peto. It also covers effect sizes from
+every kind of input, zero cells and double zeros, input validation and error
+messages, every severity class and gate state, the fingerprint (including a
+seeded round trip that recovers the true method from 150 published
+analyses), CSV input, the HTML report, and the command line with its exit
+codes. Every command output shown in this README is compared with the live
+command.
 
-Continuous integration runs it on Python 3.10 through 3.13, then runs every
-command shown in this README and asserts its exit code, checks that every
-number in this README is accounted for in `CLAIMS.md`, and verifies the
+The reference values are frozen in `tests/fixtures/reference_values.json` by
+`scripts/make_reference_fixtures.py`, which needs numpy, scipy and
+statsmodels; run it in a separate virtual environment, never the package's
+own.
+
+Continuous integration runs the suite on Python 3.10 through 3.13, then runs
+every command shown in this README and asserts its exit code, checks that
+every number in this README is accounted for in `CLAIMS.md`, and verifies the
 package still imports nothing outside the standard library.
 
 ## Contributing
@@ -822,7 +834,10 @@ stays dependency-free.
 The single most useful contribution right now is digitised forest plots from
 published meta-analyses that included retracted studies, with
 `reported_estimate` filled in from the paper so the reproduction gate can
-check them.
+check them. If ReMeta disagrees with a published analysis or another
+program, please open a "Wrong result" issue. Security reports go through
+[SECURITY.md](SECURITY.md), and [CHANGELOG.md](CHANGELOG.md) lists what
+changed in each release.
 
 ## References
 
@@ -843,12 +858,41 @@ check them.
   Trials*. 1986;7(3):177-188.
 - Higgins JPT, Thompson SG. Quantifying heterogeneity in a meta-analysis.
   *Stat Med*. 2002;21(11):1539-1558.
+- Higgins JPT, Thompson SG, Spiegelhalter DJ. A re-evaluation of
+  random-effects meta-analysis. *J R Stat Soc Ser A Stat Soc*.
+  2009;172(1):137-159.
+- Deeks JJ, Higgins JPT, on behalf of the Cochrane Statistical Methods Group.
+  *Statistical algorithms in Review Manager*. Cochrane; 2022. (And the 2010
+  edition for Review Manager 5.)
+- Paule RC, Mandel J. Consensus values and weighting factors. *J Res Natl Bur
+  Stand*. 1982;87(5):377-385.
+- Viechtbauer W. Bias and efficiency of meta-analytic variance estimators in
+  the random-effects model. *J Educ Behav Stat*. 2005;30(3):261-293.
+- Hartung J, Knapp G. A refined method for the meta-analysis of controlled
+  clinical trials with binary outcome. *Stat Med*. 2001;20(24):3875-3889.
+- Sidik K, Jonkman JN. A simple confidence interval for meta-analysis.
+  *Stat Med*. 2002;21(21):3153-3159.
+- Mantel N, Haenszel W. Statistical aspects of the analysis of data from
+  retrospective studies of disease. *J Natl Cancer Inst*. 1959;22(4):719-748.
+- Robins J, Breslow N, Greenland S. Estimators of the Mantel-Haenszel variance
+  consistent in both sparse data and large-strata limiting models.
+  *Biometrics*. 1986;42(2):311-323.
+- Greenland S, Robins JM. Estimation of a common effect parameter from sparse
+  follow-up data. *Biometrics*. 1985;41(1):55-68.
+- Yusuf S, Peto R, Lewis J, Collins R, Sleight P. Beta blockade during and
+  after myocardial infarction: an overview of the randomized trials. *Prog
+  Cardiovasc Dis*. 1985;27(5):335-371.
+- Hedges LV. Distribution theory for Glass's estimator of effect size and
+  related estimators. *J Educ Stat*. 1981;6(2):107-128.
+- Borenstein M, Hedges LV, Higgins JPT, Rothstein HR. *Introduction to
+  Meta-Analysis*. Wiley; 2009.
 - Colditz GA, Brewer TF, Berkey CS, et al. Efficacy of BCG vaccine in the
   prevention of tuberculosis: meta-analysis of the published literature.
   *JAMA*. 1994;271(9):698-702.
 
 If you use ReMeta in research, please cite the underlying methodological work
-as well as this tool.
+as well as this tool. [CITATION.cff](CITATION.cff) has the citation for
+ReMeta itself, and GitHub's "Cite this repository" button reads it.
 
 ## License
 

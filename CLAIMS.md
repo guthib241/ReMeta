@@ -175,7 +175,7 @@ justification lives here rather than half of it in the script.
 
 | Token | What it is |
 | --- | --- |
-| 0.1 | From the version string `0.1.0` in the captured output and the badge |
+| 0.2 | From the version string `0.2.0` in the captured output |
 | 3.10 | Minimum supported Python version |
 | 3.13 | Highest Python version in the CI matrix |
 | 3.10% | An artefact of the badge URL `python-3.10%2B-blue`; the `%2B` is an encoded `+` |
