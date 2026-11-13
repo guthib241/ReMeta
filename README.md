@@ -46,6 +46,7 @@ Impact
   Change in estimate: +14.7%
   Retracted weight:   32.3%
   Removed:            Fabricated 2015
+  VITALITY criteria:  significance changed
 
 Action: human review recommended
 
@@ -67,7 +68,8 @@ you whether the review's answer survives without it.
 That question has been asked at scale, and the answer is not reassuring. In a
 retrospective cohort of 3,902 meta-analyses that included retracted trials,
 removing those trials changed the direction of the pooled effect in 8.4% of
-them and its statistical significance in 16.0%
+them, its statistical significance in 16.0%, both in 3.9%, and the size of
+the effect by more than 50% in 15.7%
 ([Xu et al., *BMJ*, 2025](https://doi.org/10.1136/bmj-2024-082068)).
 A separate hand recalculation of 166 meta-analyses in high-impact journals
 found the effect estimate moved by at least 10% in 42% of primary outcomes,
@@ -447,6 +449,24 @@ JAMA Internal Medicine recalculation cited above; `--threshold` changes it.
 Direction reversal is only flagged when the original result was significant,
 because a non-significant estimate drifting across the null is noise rather
 than a reversal.
+
+Beside that ladder, every recalculation is also scored with the outcome
+definitions of VITALITY Study I, the BMJ cohort cited above, so a batch of
+results can be compared with the published figures. The report prints the
+criteria met on a `VITALITY criteria` line, and the JSON carries them as a
+`vitality` object:
+
+| Flag | VITALITY's definition |
+| --- | --- |
+| `direction_changed` | The estimate moved to the other side of the null, whatever its significance. |
+| `significance_changed` | p crossed 0.05, either way. |
+| `both_changed` | Both of the above. |
+| `magnitude_changed_over_50pct` | The estimate changed by more than 50% (on the reporting scale; the paper does not state one). |
+| `substantially_affected` | Direction and significance both changed, or direction changed while p stayed significant. |
+| `no_evidence_remains` | Every study was retracted. VITALITY counts this as a change in direction and significance, and so does ReMeta. |
+
+The flags are null when no comparison is made: when the gate failed, or when
+a single study survives, because ReMeta does not pool one study.
 
 Exit codes make ReMeta usable in a pipeline:
 

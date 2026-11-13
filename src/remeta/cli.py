@@ -280,6 +280,9 @@ def render_analysis(
     if impact.removed:
         out.append(f"  Retracted weight:   {impact.retracted_weight_pct:.1f}%")
         out.append(f"  Removed:            {', '.join(impact.removed)}")
+    if impact.removed and impact.vitality is not None:
+        met = impact.vitality.criteria_met()
+        out.append(f"  VITALITY criteria:  {', '.join(met) if met else 'none met'}")
     for note in impact.notes:
         out += _wrap_note(note)
     out.append("")
@@ -444,6 +447,7 @@ def _emit_json(results) -> None:
                 "gained_significance": imp.gained_significance,
                 "direction_reversed": imp.direction_reversed,
                 "within_original_ci": imp.within_original_ci,
+                "vitality": None if imp.vitality is None else imp.vitality.as_dict(),
                 "gate": _gate_dict(imp.gate),
                 "original": _pooled_dict(imp.original),
                 "recalculated": _pooled_dict(imp.recalculated),

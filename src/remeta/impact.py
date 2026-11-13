@@ -240,6 +240,93 @@ def check_gate(ma: MetaAnalysis, computed: PooledResult | None = None) -> Gate:
     return Gate(state=state, rule=rule, rules_passed=rules_passed, comparisons=comparisons)
 
 
+@dataclass(frozen=True)
+class VitalityFlags:
+    """Change flags with the outcome definitions of VITALITY Study I.
+
+    Xu C et al., BMJ 2025;389:e082068, Methods, "Outcomes" and "Statistical
+    analysis". They sit beside ReMeta's own severity ladder, which is
+    stricter about direction, so a batch of results can be compared with the
+    largest published recalculation:
+
+      direction_changed     the estimate moved to the other side of the null,
+                            whatever the significance
+      significance_changed  p crossed 0.05, either way
+      magnitude_changed_over_50pct
+                            the estimate changed by more than 50%. The paper
+                            does not state the scale; ReMeta uses the
+                            reporting scale, as its evolution_pct does
+      substantially_affected
+                            direction and significance both changed, or
+                            direction changed while p stayed significant
+      no_evidence_remains   every study was retracted. VITALITY counts this
+                            special case as a change in direction and in
+                            significance, and so does ReMeta
+    """
+
+    direction_changed: bool
+    significance_changed: bool
+    magnitude_changed_over_50pct: bool | None
+    substantially_affected: bool
+    no_evidence_remains: bool = False
+
+    @property
+    def both_changed(self) -> bool:
+        return self.direction_changed and self.significance_changed
+
+    def as_dict(self) -> dict[str, bool | None]:
+        return {
+            "direction_changed": self.direction_changed,
+            "significance_changed": self.significance_changed,
+            "both_changed": self.both_changed,
+            "magnitude_changed_over_50pct": self.magnitude_changed_over_50pct,
+            "substantially_affected": self.substantially_affected,
+            "no_evidence_remains": self.no_evidence_remains,
+        }
+
+    def criteria_met(self) -> list[str]:
+        """The criteria that hold, in words, for the text report."""
+        if self.no_evidence_remains:
+            return ["no evidence remains (every study retracted)"]
+        met = []
+        if self.direction_changed:
+            met.append("direction changed")
+        if self.significance_changed:
+            met.append("significance changed")
+        if self.magnitude_changed_over_50pct:
+            met.append("magnitude changed by more than 50%")
+        if self.substantially_affected:
+            met.append("substantially affected")
+        return met
+
+
+#: Nothing was removed, so nothing changed.
+NO_CHANGE = VitalityFlags(False, False, False, False)
+
+#: VITALITY's special case: every study retracted, no evidence left.
+NO_EVIDENCE = VitalityFlags(True, True, None, True, no_evidence_remains=True)
+
+
+def vitality_flags(
+    original: PooledResult,
+    recalculated: PooledResult,
+    null: float,
+    evolution_pct: float | None,
+) -> VitalityFlags:
+    """VITALITY Study I's flags for one before-and-after pair."""
+    direction = (original.estimate - null) * (recalculated.estimate - null) < 0
+    significance = original.significant != recalculated.significant
+    stayed_significant = original.significant and recalculated.significant
+    return VitalityFlags(
+        direction_changed=direction,
+        significance_changed=significance,
+        magnitude_changed_over_50pct=(
+            None if evolution_pct is None else abs(evolution_pct) > 50
+        ),
+        substantially_affected=direction and (significance or stayed_significant),
+    )
+
+
 @dataclass
 class Impact:
     """What removing the retracted studies did to a pooled result."""
@@ -258,6 +345,9 @@ class Impact:
     retracted_weight_pct: float = 0.0
     notes: list[str] = field(default_factory=list)
     gate: Gate = field(default_factory=lambda: Gate(state=GateState.UNANCHORED))
+    # VITALITY Study I's outcome flags, or None where no comparison is made:
+    # an unverified analysis, or a single surviving study.
+    vitality: VitalityFlags | None = None
 
     def summary(self) -> str:
         """One-line description of the change, for logs and commit messages."""
@@ -358,11 +448,18 @@ def analyse(
             recalculated=None,
             gate=gate,
             notes=_study_notes(original),
+            vitality=NO_CHANGE,
         )
 
     retracted_weight = sum(original.weights.get(sid, 0.0) for sid in removed)
 
     if len(survivors) < 2:
+        if survivors:
+            why = ("only one study remains, and a single study is not pooled, "
+                   "so the result cannot be recalculated without the retracted "
+                   "work")
+        else:
+            why = "every study in this analysis is retracted, so no evidence remains"
         return Impact(
             meta_analysis_id=ma.id,
             severity=Severity.UNPOOLABLE,
@@ -371,10 +468,8 @@ def analyse(
             removed=removed,
             retracted_weight_pct=retracted_weight,
             gate=gate,
-            notes=_study_notes(original) + [
-                f"only {len(survivors)} study(ies) remain; the pooled result "
-                "cannot be reproduced without the retracted work"
-            ],
+            notes=_study_notes(original) + [why],
+            vitality=None if survivors else NO_EVIDENCE,
         )
 
     recalculated = pool_meta(ma, survivors)
@@ -430,6 +525,7 @@ def analyse(
         retracted_weight_pct=retracted_weight,
         gate=gate,
         notes=notes,
+        vitality=vitality_flags(original, recalculated, null, evolution),
     )
 
 

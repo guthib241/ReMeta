@@ -255,6 +255,15 @@ changed.
   project should not proceed to deployment on live retraction feeds. That
   result would be worth publishing as a negative finding.
 
+Results also carry flags with the outcome definitions of VITALITY Study I
+(Xu et al., *BMJ* 2025), taken from its Methods: direction changed (any
+crossing of the null), significance changed, both, a magnitude change of more
+than 50%, "substantially affected", and the all-retracted special case. They
+make a second comparison possible, against that study's published
+proportions, once a set of its meta-analyses can be run. One assumption is
+ReMeta's own: the paper does not say on which scale the magnitude change is
+measured, and ReMeta uses the reporting scale.
+
 Until this is done, **ReMeta is a plausible tool, not a validated one**, and
 the README says so. The severity ladder currently rests on the thresholds
 being reasonable, not on evidence that ReMeta assigns them the way a human

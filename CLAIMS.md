@@ -24,6 +24,8 @@ version of this project got both wrong, as recorded in section 5.
 | --- | --- | --- |
 | 8.4% | Excluding retracted trials changed the direction of the pooled effect in 8.4% of meta-analyses | Xu C et al., VITALITY Study I, *BMJ* 2025;389:e082068, abstract results |
 | 16.0% | ...and changed statistical significance in 16.0%. **Changed in either direction, not "lost"** | same, abstract results |
+| 3.9% | ...changed both direction and significance in 3.9% | same, abstract results |
+| 15.7% | ...and changed the magnitude of the effect by more than 50% in 15.7% | same, abstract results |
 | 42% | Effect estimate changed by at least 10% in 42% of primary outcomes | Graña Possamai C et al., *JAMA Intern Med* 2025;185(6):702-709, abstract results |
 | 96% | 160 of 166 recalculated effect estimates fell inside the confidence interval of the original | same, results |
 
@@ -38,7 +40,7 @@ they are recorded here anyway because they are load-bearing.
 | --- | --- | --- |
 | 10% | Default change in the point estimate counted as substantial | The 10 / 30 / 50% marks reported by Graña Possamai et al. 2025; `TestImpact::test_threshold_is_configurable` |
 | 30% | Second mark used in that literature, quoted for context | same paper |
-| 50% | Third mark used in that literature | same paper |
+| 50% | Third mark used in that literature; also VITALITY Study I's magnitude threshold, "changed by more than 50%" | same paper; Xu et al. 2025, Methods, "Statistical analysis"; `TestDefinitions::test_magnitude_change_of_more_than_half` |
 | 0.05 | Conventional two-sided significance boundary | `PooledResult.significant`; `TestImpact::test_removing_protective_trials_loses_significance` |
 | 95% | Confidence level ReMeta reports by default | `TestPoolingAgainstReference::test_confidence_interval_on_ratio_scale` |
 | 0.5 | Continuity correction added to all four cells of a zero-cell study, RevMan's default | `TestEffectSizes::test_continuity_correction_matches_revman_default` |
