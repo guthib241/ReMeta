@@ -1475,6 +1475,77 @@ class TestDoubleZeroStudies(unittest.TestCase):
         self.assertIn("dz", result["original"]["excluded"])
 
 
+class TestAllEventStudies(unittest.TestCase):
+    """Every participant in both arms had the event: the mirror of a double zero.
+
+    RevMan adds 0.5 to the cells of a zero-cell study "except when ai = ci = 0
+    or bi = di = 0, when the relative effect measures ORi and RRi are
+    undefined" (Deeks and Higgins, Statistical algorithms in Review Manager,
+    2022, "Empty cells"). metafor's drop00 likewise drops studies with "no
+    events (or all events) in both arms". The risk difference of such a study
+    is zero with zero variance, so it cannot take an inverse-variance weight.
+    """
+
+    def _rows(self):
+        return [
+            Study(id="full", events_treat=50, total_treat=50,
+                  events_control=40, total_control=40),
+            Study(id="a", events_treat=5, total_treat=50,
+                  events_control=10, total_control=50),
+            Study(id="b", events_treat=6, total_treat=50,
+                  events_control=11, total_control=50),
+        ]
+
+    def test_effect_size_raises_double_zero_error(self):
+        full = self._rows()[0]
+        for measure in ("RR", "OR", "RD"):
+            with self.subTest(measure=measure):
+                with self.assertRaises(DoubleZeroError):
+                    effect_size(full, measure)
+
+    def test_excluded_by_default_and_recorded(self):
+        for measure in ("RR", "OR", "RD"):
+            with self.subTest(measure=measure):
+                result = pool(self._rows(), measure, "fixed")
+                self.assertEqual(result.k, 2)
+                self.assertNotIn("full", result.weights)
+                self.assertIn("every participant", result.excluded["full"])
+
+    def test_included_under_the_correction_when_requested(self):
+        """Some software pools them corrected; reproducing it needs the option."""
+        full = self._rows()[0]
+        yi, vi = effect_size(full, "OR", include_double_zero=True)
+        self.assertAlmostEqual(yi, math.log(50.5 / 40.5), places=12)
+        self.assertAlmostEqual(vi, 1 / 50.5 + 2 + 1 / 40.5 + 2, places=12)
+        yi, vi = effect_size(full, "RR", include_double_zero=True)
+        self.assertAlmostEqual(yi, math.log((50.5 / 51) / (40.5 / 41)), places=12)
+        self.assertAlmostEqual(vi, 1 / 50.5 - 1 / 51 + 1 / 40.5 - 1 / 41, places=12)
+        self.assertEqual(pool(self._rows(), "OR", "fixed", include_double_zero=True).k, 3)
+
+    def test_risk_difference_cannot_be_included(self):
+        with self.assertRaises(DataError):
+            pool(self._rows(), "RD", "fixed", include_double_zero=True)
+
+    def test_one_full_arm_is_still_pooled_with_correction(self):
+        """Only both arms full is excluded; one full arm is a single zero cell."""
+        studies = [
+            Study(id="one-full", events_treat=50, total_treat=50,
+                  events_control=40, total_control=45),
+            Study(id="a", events_treat=5, total_treat=50,
+                  events_control=10, total_control=50),
+        ]
+        for measure in ("RR", "OR", "RD"):
+            with self.subTest(measure=measure):
+                result = pool(studies, measure, "fixed")
+                self.assertEqual(result.k, 2)
+                self.assertEqual(result.excluded, {})
+
+    def test_property_names_the_case(self):
+        self.assertTrue(self._rows()[0].is_all_events)
+        self.assertFalse(self._rows()[0].is_double_zero)
+        self.assertFalse(self._rows()[1].is_all_events)
+
+
 # --------------------------------------------------------------------------
 # Phase 0 / R3: simulated removal must never look like a real retraction
 # --------------------------------------------------------------------------
