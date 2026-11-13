@@ -1546,6 +1546,45 @@ class TestAllEventStudies(unittest.TestCase):
         self.assertFalse(self._rows()[1].is_all_events)
 
 
+class TestRiskDifferenceZeroVariance(unittest.TestCase):
+    """No events in one arm and the event in everyone in the other.
+
+    The risk difference is defined (-1 or 1) but its variance is zero. RevMan
+    adds 0.5 to every cell "where zeros cause problems with computation of
+    effects or standard errors" (Deeks and Higgins 2022, "Empty cells"); this
+    is such a case, and unlike a double zero it is not one of the exceptions.
+    """
+
+    def _study(self):
+        return Study(id="x", events_treat=0, total_treat=10,
+                     events_control=12, total_control=12)
+
+    def test_effect_takes_the_correction(self):
+        yi, vi = effect_size(self._study(), "RD")
+        a, b, c, d = 0.5, 10.5, 12.5, 0.5
+        n1, n2 = a + b, c + d
+        self.assertAlmostEqual(yi, a / n1 - c / n2, places=12)
+        self.assertAlmostEqual(vi, a * b / n1 ** 3 + c * d / n2 ** 3, places=12)
+
+    def test_the_analysis_is_pooled_instead_of_aborted(self):
+        studies = [self._study(),
+                   Study(id="a", events_treat=5, total_treat=50,
+                         events_control=10, total_control=50)]
+        for pooling in ("IV", "MH"):
+            with self.subTest(pooling=pooling):
+                result = pool(studies, "RD", "fixed", pooling=pooling)
+                self.assertEqual(result.k, 2)
+                self.assertEqual(result.excluded, {})
+
+    def test_an_ordinary_zero_cell_still_takes_no_correction(self):
+        """With one zero cell the variance is positive, so nothing is added."""
+        s = Study(id="z", events_treat=0, total_treat=30,
+                  events_control=4, total_control=30)
+        yi, vi = effect_size(s, "RD")
+        self.assertAlmostEqual(yi, 0 - 4 / 30, places=12)
+        self.assertAlmostEqual(vi, (4 / 30) * (26 / 30) / 30, places=12)
+
+
 # --------------------------------------------------------------------------
 # Phase 0 / R3: simulated removal must never look like a real retraction
 # --------------------------------------------------------------------------
