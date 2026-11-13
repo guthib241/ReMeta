@@ -26,6 +26,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
+from .distributions import chi2_sf, norm_quantile, norm_sf
 from .model import (
     COUNT_MEASURES,
     RATE_MEASURES,
@@ -44,22 +45,12 @@ Z_95 = 1.959963984540054
 
 def _norm_sf(x: float) -> float:
     """Upper tail of the standard normal distribution."""
-    return 0.5 * math.erfc(x / math.sqrt(2.0))
+    return norm_sf(x)
 
 
 def z_quantile(confidence: float) -> float:
-    """Two-sided critical value, via bisection on the error function."""
-    if not 0 < confidence < 1:
-        raise ValueError("confidence must be in (0, 1)")
-    target = (1 + confidence) / 2
-    low, high = 0.0, 40.0
-    for _ in range(200):
-        mid = (low + high) / 2
-        if 1 - _norm_sf(mid) < target:
-            low = mid
-        else:
-            high = mid
-    return (low + high) / 2
+    """Two-sided critical value of the standard normal."""
+    return norm_quantile(confidence)
 
 
 def effect_size(
@@ -236,45 +227,8 @@ class PooledResult:
 
 
 def _q_p_value(q: float, df: int) -> float:
-    """Upper tail of chi-square with df degrees of freedom.
-
-    Uses a regularised incomplete gamma via a series/continued-fraction split,
-    so we stay dependency-free.
-    """
-    if df <= 0:
-        return 1.0
-    x, a = q / 2.0, df / 2.0
-    if x <= 0:
-        return 1.0
-    if x < a + 1:
-        # Series expansion for the lower incomplete gamma.
-        total, term, n = 1.0 / a, 1.0 / a, 0
-        while n < 1000:
-            n += 1
-            term *= x / (a + n)
-            total += term
-            if abs(term) < abs(total) * 1e-15:
-                break
-        return max(0.0, min(1.0, 1.0 - total * math.exp(-x + a * math.log(x) - math.lgamma(a))))
-    # Continued fraction for the upper incomplete gamma (Lentz's method).
-    tiny = 1e-300
-    b, c, d = x + 1 - a, 1 / tiny, 1 / (x + 1 - a)
-    h = d
-    for i in range(1, 1000):
-        an = -i * (i - a)
-        b += 2
-        d = an * d + b
-        if abs(d) < tiny:
-            d = tiny
-        c = b + an / c
-        if abs(c) < tiny:
-            c = tiny
-        d = 1 / d
-        delta = d * c
-        h *= delta
-        if abs(delta - 1) < 1e-15:
-            break
-    return max(0.0, min(1.0, h * math.exp(-x + a * math.log(x) - math.lgamma(a))))
+    """Upper tail of chi-square with df degrees of freedom."""
+    return chi2_sf(q, df)
 
 
 def pool(
