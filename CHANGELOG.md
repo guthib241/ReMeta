@@ -14,6 +14,12 @@ change the public API; every such change is listed here.
   `data/validation/vitality-study-1.csv`, and
   `scripts/validate_vitality.py` runs ReMeta's flag code over them. Every
   count is within 16 analyses of the paper's.
+- **`remeta retractions`**: looks up each study's DOI in Crossref, reports
+  retraction notices (from publishers and from Retraction Watch),
+  expressions of concern and corrections, compares them with the file's
+  `retracted` flags, and with `--write` saves a marked copy. The only
+  command that uses the network.
+- `remeta.model.to_dict`, the inverse of `from_dict`.
 
 ### Changed
 

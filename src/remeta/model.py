@@ -14,7 +14,7 @@ import csv
 import json
 import math
 import re
-from dataclasses import dataclass, field, fields
+from dataclasses import MISSING, dataclass, field, fields
 from pathlib import Path
 from typing import Any, Literal
 
@@ -561,6 +561,31 @@ def _read_text(path: Path, kind: str) -> str:
         raise DataError(f"{path} is not UTF-8 text; is it really a {kind} file?") from None
     except OSError as exc:
         raise DataError(f"could not read {path}: {exc.strerror or exc}") from None
+
+
+def to_dict(ma: MetaAnalysis) -> dict[str, Any]:
+    """`ma` as a plain dictionary that from_dict reads back unchanged.
+
+    Fields left at their defaults are omitted, so a saved file stays as
+    short as the one it came from.
+    """
+
+    def compact(obj: Any, skip: set[str]) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        for f in fields(obj):
+            if f.name in skip:
+                continue
+            value = getattr(obj, f.name)
+            if f.default is not MISSING and value == f.default:
+                continue
+            if f.default_factory is not MISSING and value == f.default_factory():
+                continue
+            out[f.name] = value
+        return out
+
+    record = compact(ma, {"studies"})
+    record["studies"] = [compact(s, set()) for s in ma.studies]
+    return record
 
 
 def load(path: str | Path) -> list[MetaAnalysis]:

@@ -3,13 +3,19 @@
 ## What ReMeta touches
 
 ReMeta reads the files you name (JSON, CSV or TSV) and treats their contents as
-untrusted data. It opens no network connections, never executes or evaluates
-input, and has no dependencies. It writes a file in two cases only, both
-named by you on the command line:
+untrusted data. It never executes or evaluates input, and has no
+dependencies. One command uses the network, and only when you run it:
+`remeta retractions` sends each study's DOI to `api.crossref.org`, with a
+User-Agent naming ReMeta and, only if you pass `--mailto`, the contact
+address you give. Nothing else is sent, and no other command connects
+anywhere.
+
+It writes a file in three cases only, each named by you on the command line:
 
 - `remeta template --output FILE`, which refuses to overwrite an existing file;
 - `remeta check ... --html FILE`, which must end in `.html` and may not be one
-  of the input files.
+  of the input files;
+- `remeta retractions ... --write FILE`, which must be a new `.json` file.
 
 The HTML report escapes every piece of text that came from an input file, and
 its inline script inserts tooltip text with `textContent` only. It loads

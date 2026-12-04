@@ -307,6 +307,32 @@ group means; and the inclusion of no-event studies when there are any. A
 seeded test publishes 150 synthetic analyses to two decimals under a random
 true method and checks the fingerprint recovers that method every time.
 
+## Finding the retractions
+
+ReMeta trusts the `retracted` flags you give it, so it can also check them.
+Give each study its `doi`, and:
+
+```bash
+remeta retractions my-review.json
+remeta retractions my-review.json --write my-review-marked.json
+```
+
+For every DOI, ReMeta asks Crossref, whose metadata records retraction
+notices against the retracted work, from publishers and from the Retraction
+Watch database. It reports each retraction with its notice and date, flags an
+expression of concern for a person to judge, and lists corrections without
+treating them as retractions. It exits `1` when Crossref records a retraction
+the file does not mark, `0` when the file agrees, and `3` when a DOI could not
+be checked. `--write` saves a copy with those retractions marked and the
+notice recorded as the reason; it never unmarks a study and never overwrites
+a file.
+
+This is the only command that uses the network. It sends each DOI to
+`api.crossref.org` and nothing else; pass `--mailto` with an address only if
+you want Crossref to be able to contact you, as it asks of regular users. A
+DOI Crossref has no notice for is not proof that a study stands: retractions
+can take time to appear.
+
 ## Simulated removal
 
 Removing studies that are **not** retracted, to ask what would happen if they
@@ -724,6 +750,18 @@ on the retraction verdict. See [Method fingerprint](#method-fingerprint).
 | `--threshold PCT` | Percent change counted as substantial (default 10). |
 | `--no-color` | Disable coloured output. |
 
+### `remeta retractions FILE [FILE ...]`
+
+Look up each study's DOI in Crossref and compare its retraction notices with
+the file's `retracted` flags. See [Finding the retractions](#finding-the-retractions).
+
+| Option | Effect |
+| --- | --- |
+| `--json` | Print every lookup, its notices and status, as JSON. |
+| `--write FILE` | Save a copy with the retractions Crossref reports marked. Must be a new `.json` file. |
+| `--mailto EMAIL` | Contact address to send to Crossref. Nothing is sent unless you give one. |
+| `--no-color` | Disable coloured output. |
+
 ### `remeta template`
 
 Print a small, valid analysis to start from: three placeholder studies for a
@@ -780,6 +818,7 @@ The public surface is small and importable straight from `remeta`:
 | `fingerprint`, `FingerprintVerdict` | Which methods reproduce the published result, and whether they agree. |
 | `leave_one_out`, `fragility` | Influence analysis. |
 | `render_html` | The HTML report for a list of `(MetaAnalysis, Impact)` pairs. |
+| `remeta.retractions.check_analysis` | Crossref lookups for every study's DOI, with `mark_retractions` to apply them. |
 | `DataError` | Raised for every input problem, with a readable message. |
 | `DoubleZeroError` | A `DataError` subclass for a study with no events in either arm, or with the event in everyone in both. |
 

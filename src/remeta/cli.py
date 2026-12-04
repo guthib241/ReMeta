@@ -8,6 +8,8 @@
     remeta fingerprint <file.json>      which methods reproduce the published
                                         result, and does the verdict depend on it
     remeta template [--csv]             print a starter input file
+    remeta retractions <file.json>      check each study's DOI for a retraction
+                                        notice in Crossref (uses the network)
 
 Exit codes (check):
     0  nothing actionable
@@ -26,6 +28,7 @@ Exit codes (fingerprint):
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
 import os
 import sys
@@ -57,7 +60,8 @@ from .labels import (
     fmt_range,
     fmt_value,
 )
-from .model import MEASURES, DataError, MetaAnalysis, load
+from . import retractions
+from .model import MEASURES, DataError, MetaAnalysis, load, to_dict
 from .template import INPUT_KINDS, make_template
 from .stats import PooledResult, pool_meta
 
@@ -721,6 +725,137 @@ def cmd_template(args) -> int:
     return 0
 
 
+RETRACTION_MARK = {
+    retractions.LookupStatus.RETRACTED: "✗",
+    retractions.LookupStatus.CONCERN: "!",
+    retractions.LookupStatus.CLEAR: "✓",
+    retractions.LookupStatus.NOT_FOUND: "?",
+    retractions.LookupStatus.NO_DOI: "·",
+    retractions.LookupStatus.FAILED: "?",
+}
+
+
+def _describe_lookup(lookup, marked: bool) -> str:
+    status = retractions.LookupStatus
+    if lookup.status is status.RETRACTED:
+        text = f"RETRACTED: {retractions.retraction_reason(lookup)}"
+        return text + ("" if marked else "; not marked retracted in the file")
+    if lookup.status is status.CONCERN:
+        kinds = ", ".join(n.label for n in lookup.notices
+                          if n.type in retractions.CONCERN_TYPES)
+        return f"{kinds} recorded; a person should judge it"
+    if lookup.status is status.CLEAR:
+        extra = ""
+        if lookup.notices:
+            extra = " (" + ", ".join(sorted({n.label for n in lookup.notices})) + " only)"
+        note = "no retraction recorded" + extra
+        return note + ("; marked retracted in the file, so check the file" if marked else "")
+    if lookup.status is status.NOT_FOUND:
+        return "Crossref has no record of this DOI"
+    if lookup.status is status.NO_DOI:
+        return "no DOI, so it could not be checked"
+    return f"could not check: {lookup.error}"
+
+
+def cmd_retractions(args) -> int:
+    try:
+        if args.write is not None:
+            if not args.write.lower().endswith(".json"):
+                raise DataError(f"the marked copy must be a .json file, got {args.write}")
+            if os.path.exists(args.write):
+                raise DataError(f"{args.write} already exists; choose another name")
+        analyses = _load_all(args.path)
+    except DataError as exc:
+        return _fail(exc)
+
+    fetch = retractions.default_fetch(mailto=args.mailto)
+    results = [(ma, retractions.check_analysis(ma, fetch)) for ma in analyses]
+
+    unmarked = failed = 0
+    for ma, lookups in results:
+        marked = {s.id: s.retracted for s in ma.studies}
+        unmarked += sum(1 for lk in lookups if lk.retracted and not marked[lk.study_id])
+        failed += sum(1 for lk in lookups if lk.status is retractions.LookupStatus.FAILED)
+
+    if args.json:
+        _emit_retractions_json(results)
+    else:
+        color = _use_color(args)
+        print()
+        print(paint("ReMeta", BOLD, color)
+              + paint(f" {__version__} · retraction check (Crossref)", DIM, color))
+        print(RULE)
+        print()
+        for ma, lookups in results:
+            marked = {s.id: s.retracted for s in ma.studies}
+            print(f"Analysis: {paint(ma.id, BOLD, color)}")
+            for lookup in lookups:
+                mark = RETRACTION_MARK[lookup.status]
+                doi = f" doi:{lookup.doi}" if lookup.doi else ""
+                line = f"  {mark} {lookup.study_id}{doi}"
+                print(line)
+                for wrapped in textwrap.wrap(_describe_lookup(lookup, marked[lookup.study_id]),
+                                             width=72):
+                    style = (COLOR[Severity.REVERSED] if lookup.retracted
+                             and not marked[lookup.study_id] else DIM)
+                    print("      " + paint(wrapped, style, color))
+            print()
+        print(RULE)
+        checked = sum(len(lk) for _, lk in results)
+        found = sum(1 for _, lks in results for lk in lks if lk.retracted)
+        summary = f"{checked} studies checked · {found} retracted · {unmarked} not marked in the file"
+        if failed:
+            summary += f" · {failed} could not be checked"
+        print(summary)
+        print("Retraction notices come from Crossref, including records from the "
+              "Retraction Watch database.")
+        print()
+
+    if args.write is not None:
+        marked_copies = [to_dict(retractions.mark_retractions(ma, lookups))
+                         for ma, lookups in results]
+        payload = marked_copies[0] if len(marked_copies) == 1 else marked_copies
+        try:
+            with open(args.write, "x", encoding="utf-8") as handle:
+                json.dump(payload, handle, indent=2, ensure_ascii=False)
+                handle.write("\n")
+        except OSError as exc:
+            return _fail(DataError(f"could not write {args.write}: {exc.strerror or exc}"))
+        print(f"wrote {args.write}", file=sys.stderr)
+
+    if failed:
+        return 3
+    return 1 if unmarked else 0
+
+
+def _emit_retractions_json(results) -> None:
+    payload = {
+        "tool": "remeta",
+        "version": __version__,
+        "command": "retractions",
+        "source": "Crossref (api.crossref.org), including Retraction Watch records",
+        "results": [
+            {
+                "meta_analysis": ma.id,
+                "studies": [
+                    {
+                        "id": lk.study_id,
+                        "doi": lk.doi,
+                        "status": lk.status.value,
+                        "marked_in_file": next(s.retracted for s in ma.studies
+                                               if s.id == lk.study_id),
+                        "notices": [dataclasses.asdict(n) for n in lk.notices],
+                        "error": lk.error,
+                    }
+                    for lk in lookups
+                ],
+            }
+            for ma, lookups in results
+        ],
+    }
+    print(json.dumps(payload, indent=2))
+
+
 def _fail(exc: DataError) -> int:
     print(f"{PROG}: error: {exc}", file=sys.stderr)
     return 2
@@ -750,6 +885,7 @@ examples:
   remeta fragility data/bcg_colditz_1994.json
   remeta fingerprint data/examples/example-significance-loss.json
   remeta template --csv --output my-review.csv
+  remeta retractions my-review.json --write my-review-marked.json
 
 exit codes (check):
   0  nothing needs human review
@@ -776,6 +912,15 @@ exit codes:
   2  usage or data error
   3  at least one analysis was not reproduced by any method, or had
      nothing published to compare against
+"""
+
+
+RETRACTIONS_EPILOG = """\
+exit codes:
+  0  every retraction Crossref records is marked in the file
+  1  Crossref records a retraction the file does not mark
+  2  usage or data error
+  3  at least one DOI could not be checked (no network, or Crossref busy)
 """
 
 
@@ -898,6 +1043,37 @@ def build_parser() -> argparse.ArgumentParser:
         help="write to FILE instead of printing; an existing file is never overwritten",
     )
     tpl.set_defaults(func=cmd_template)
+
+    ret = sub.add_parser(
+        "retractions",
+        help="look up each study's DOI for a retraction notice (uses the network)",
+        description=(
+            "Ask Crossref about every study that has a DOI, report retraction "
+            "notices, expressions of concern and corrections, and compare them "
+            "with the file's 'retracted' flags. This is the only ReMeta command "
+            "that uses the network."
+        ),
+        formatter_class=_HelpFormatter,
+        epilog=RETRACTIONS_EPILOG,
+    )
+    ret.add_argument(
+        "path", nargs="+", metavar="FILE",
+        help="JSON or CSV file(s) describing one or more meta-analyses",
+    )
+    ret.add_argument("--json", action="store_true",
+                     help="print machine-readable JSON instead of a report")
+    ret.add_argument(
+        "--write", metavar="FILE",
+        help="save a copy with every retraction Crossref reports marked; "
+             "must be a new .json file",
+    )
+    ret.add_argument(
+        "--mailto", metavar="EMAIL",
+        help="contact address to send to Crossref, as it asks of regular users; "
+             "nothing is sent unless you give one",
+    )
+    ret.add_argument("--no-color", action="store_true", help="disable coloured output")
+    ret.set_defaults(func=cmd_retractions)
 
     return parser
 
