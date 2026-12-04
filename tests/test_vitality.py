@@ -100,7 +100,13 @@ class TestDefinitions(unittest.TestCase):
 
 class TestEdgeCases(unittest.TestCase):
     def test_all_retracted_is_the_special_case(self):
-        """No evidence remains: counted as changed in direction and significance."""
+        """No evidence remains: counted as changed in direction, significance and size.
+
+        The paper names the special case for direction and significance; its
+        published magnitude count (659) shows it was counted there too, since
+        without the 205 all-retracted analyses the count is 438. See
+        tests/test_vitality_validation.py.
+        """
         rows = [("a", 0.2, 0.04, True), ("b", 0.3, 0.04, True)]
         impact = analyse(meta(rows))
         self.assertIs(impact.severity, Severity.UNPOOLABLE)
@@ -110,7 +116,7 @@ class TestEdgeCases(unittest.TestCase):
         self.assertTrue(flags.direction_changed)
         self.assertTrue(flags.significance_changed)
         self.assertTrue(flags.substantially_affected)
-        self.assertIsNone(flags.magnitude_changed_over_50pct)
+        self.assertTrue(flags.magnitude_changed_over_50pct)
 
     def test_a_single_survivor_gets_no_flags(self):
         """ReMeta does not pool one study, so it does not pretend to compare."""
