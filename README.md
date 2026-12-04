@@ -568,7 +568,7 @@ criteria met on a `VITALITY criteria` line, and the JSON carries them as a
 | `both_changed` | Both of the above. |
 | `magnitude_changed_over_50pct` | The estimate changed by more than 50% (on the reporting scale; the paper does not state one). |
 | `substantially_affected` | Direction and significance both changed, or direction changed while p stayed significant. |
-| `no_evidence_remains` | Every study was retracted. VITALITY counts this as a change in direction and significance, and so does ReMeta. |
+| `no_evidence_remains` | Every study was retracted. VITALITY counts this as a change in direction, significance and magnitude, and so does ReMeta. |
 
 The flags are null when no comparison is made: when the gate failed, or when
 a single study survives, because ReMeta does not pool one study.
@@ -638,13 +638,20 @@ Every number in this README is listed in [CLAIMS.md](CLAIMS.md) with its
 source or the test that proves it, and continuous integration fails if a
 number appears here without an entry there.
 
-**The impact classification itself is not yet externally validated.** The
-thresholds are taken from published work, but ReMeta has not been run against
-the 166 hand-recalculated meta-analyses that would confirm it reaches the same
-verdicts. Until that is done, ReMeta is a plausible tool rather than a
-validated one. [docs/VALIDATION.md](docs/VALIDATION.md) sets out what is
-validated today, what is in progress, and the pass/fail criteria stated in
-advance.
+**The change flags are checked against real recalculations.** VITALITY
+Study I published the before-and-after results of the 3,902 meta-analyses it
+recalculated. Run over all of them, ReMeta's flags reproduce the paper's
+counts to within 16 analyses each: for example, 397 direction changes
+against the paper's 392, and 693 significance changes against 692.
+`python scripts/validate_vitality.py` prints the full comparison.
+
+**The whole pipeline is not yet externally validated.** That check starts
+from pooled results. ReMeta has not yet been run from study-level data
+against the 166 hand-recalculated meta-analyses that would confirm it reaches
+the same verdicts end to end. Until that is done, ReMeta is a plausible tool
+rather than a validated one. [docs/VALIDATION.md](docs/VALIDATION.md) sets out
+what is validated today, what is in progress, and the pass/fail criteria
+stated in advance.
 
 ## Limitations
 

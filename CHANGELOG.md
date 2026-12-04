@@ -5,6 +5,22 @@ All notable changes to ReMeta. The format follows
 [Semantic Versioning](https://semver.org/). Before 1.0, a minor version may
 change the public API; every such change is listed here.
 
+## [Unreleased]
+
+### Added
+
+- **Validation against VITALITY Study I's data.** Its 3,902 published
+  before-and-after recalculations (CC BY 4.0) are in
+  `data/validation/vitality-study-1.csv`, and
+  `scripts/validate_vitality.py` runs ReMeta's flag code over them. Every
+  count is within 16 analyses of the paper's.
+
+### Changed
+
+- The all-retracted special case now counts as a magnitude change in the
+  VITALITY flags (`magnitude_changed_over_50pct` is true, not null). The
+  paper's published count requires it.
+
 ## [0.2.0] - 2026-11-13
 
 ### Added

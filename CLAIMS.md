@@ -34,6 +34,17 @@ cohort size of 3,902 replicated meta-analyses (VITALITY) and 166 recalculated
 meta-analyses (JAMA). Both are integers, so the lint does not extract them;
 they are recorded here anyway because they are load-bearing.
 
+### VITALITY Study I's counts, and ReMeta's against its data
+
+Whole numbers, so the lint does not require them, but recorded here so every
+figure the README quotes is traceable. The paper's counts are from Xu et al.,
+*BMJ* 2025;389:e082068, Results ("Overall analyses": n = 392 direction, 692
+significance, 218 both, 866 either, 659 magnitude over 50%; "Contaminated
+evidence in clinical practice guidelines": 218 meta-analyses from 68 reviews),
+out of 3,902 replicated meta-analyses. ReMeta's counts over the published data
+(397, 693, 222, 868, 643, 225 and 74 reviews) are pinned by
+`TestAgainstVitality::test_remetas_counts_are_pinned`.
+
 ## 2. Statistical constants and thresholds
 
 | Number | What it is | Source or test |

@@ -113,6 +113,44 @@ Known, deliberate differences from those references:
   documentation. metafor computes I² from τ² instead. The two agree under
   DerSimonian-Laird and differ under other estimators.
 
+### The change flags, against VITALITY Study I
+
+VITALITY Study I (Xu et al., *BMJ* 2025;389:e082068) replicated 3,902
+meta-analyses that included retracted trials, recalculated each without them,
+and published the before-and-after pooled results on the Open Science
+Framework under CC BY 4.0. That table is in
+`data/validation/vitality-study-1.csv`, with its attribution, and
+`scripts/validate_vitality.py` runs ReMeta's own flag code over every row:
+
+| Outcome | Paper | ReMeta | Difference |
+| --- | --- | --- | --- |
+| Direction changed | 392 | 397 | +5 |
+| Significance changed | 692 | 693 | +1 |
+| Both changed | 218 | 222 | +4 |
+| Either changed | 866 | 868 | +2 |
+| Magnitude changed by more than 50% | 659 | 643 | −16 |
+| Substantially affected | 218 | 225 | +7 |
+| Reviews with a substantially affected analysis | 68 | 74 | +6 |
+
+Every count is within 16 analyses, 0.41 percentage points of 3,902. Exact
+agreement is not expected: the published file was last modified on 11
+January 2025, after the counts were computed, and its values are rounded.
+`tests/test_vitality_validation.py` pins ReMeta's counts and requires each to
+stay within 20 of the paper's.
+
+The data also settled two things the paper's text leaves open:
+
+- **The scale of the magnitude change.** On the reporting scale ReMeta gets
+  643; on the log scale it would be 1,001. ReMeta uses the reporting scale.
+- **The all-retracted special case counts as a magnitude change.** The paper
+  names the special case for direction and significance only, but without its
+  205 analyses the magnitude count is 438, which the published 659 rules out.
+  Before this check ReMeta left the flag empty for that case; it now sets it.
+
+This validates the classification of a change, given the pooled results
+before and after. The file has no study-level data, so it says nothing about
+pooling, which is validated separately above.
+
 ### The reproduction gate
 
 Before any verdict is formed, ReMeta recomputes the estimate **and the
@@ -259,14 +297,11 @@ changed.
   project should not proceed to deployment on live retraction feeds. That
   result would be worth publishing as a negative finding.
 
-Results also carry flags with the outcome definitions of VITALITY Study I
-(Xu et al., *BMJ* 2025), taken from its Methods: direction changed (any
-crossing of the null), significance changed, both, a magnitude change of more
-than 50%, "substantially affected", and the all-retracted special case. They
-make a second comparison possible, against that study's published
-proportions, once a set of its meta-analyses can be run. One assumption is
-ReMeta's own: the paper does not say on which scale the magnitude change is
-measured, and ReMeta uses the reporting scale.
+The VITALITY Study I flags are now checked against that study's own data
+(see "The change flags, against VITALITY Study I" above). That covers how a
+before-and-after pair is classified. The milestone above is still open
+because it tests the whole path, from study-level data through pooling to the
+verdict, on reviews recalculated by hand.
 
 Until this is done, **ReMeta is a plausible tool, not a validated one**, and
 the README says so. The severity ladder currently rests on the thresholds

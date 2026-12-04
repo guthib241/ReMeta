@@ -260,8 +260,12 @@ class VitalityFlags:
                             direction and significance both changed, or
                             direction changed while p stayed significant
       no_evidence_remains   every study was retracted. VITALITY counts this
-                            special case as a change in direction and in
-                            significance, and so does ReMeta
+                            special case as a change in direction, in
+                            significance and in magnitude, and so does
+                            ReMeta. The paper names it for direction and
+                            significance; its published magnitude count
+                            requires it there too (see
+                            scripts/validate_vitality.py)
     """
 
     direction_changed: bool
@@ -304,7 +308,7 @@ class VitalityFlags:
 NO_CHANGE = VitalityFlags(False, False, False, False)
 
 #: VITALITY's special case: every study retracted, no evidence left.
-NO_EVIDENCE = VitalityFlags(True, True, None, True, no_evidence_remains=True)
+NO_EVIDENCE = VitalityFlags(True, True, True, True, no_evidence_remains=True)
 
 
 def vitality_flags(
